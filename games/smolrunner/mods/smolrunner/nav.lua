@@ -72,6 +72,172 @@ local function remove_signposts(state)
 	state.signposts = {}
 end
 
+-- Pictures ------------------------------------------------------------------
+--
+-- A picture that was opened from a thing on an island becomes a screen there:
+-- {number, data, page, files = {state of a player -> name of the file they have}}.
+-- Every player gets a file of their own, because the engine takes a name only
+-- once until some seconds after it was delivered.
+
+local picture_count, file_count = 0, 0
+
+-- Sends a picture unless the player has it. callback(file, or nil if it failed)
+local function send_picture(name, state, picture, callback)
+	if not online(name, state) then
+		return
+	elseif picture.files[state] then
+		return callback(picture.files[state])
+	end
+	file_count = file_count + 1
+	local file = ("smolrunner_picture_%d.%s"):format(file_count, picture.page.ext)
+	local ok = core.dynamic_add_media(
+		{filename = file, filedata = picture.data, to_player = name, ephemeral = true},
+		function()
+			if online(name, state) then
+				picture.files[state] = file
+				callback(file)
+			end
+		end)
+	if not ok then
+		callback(nil)
+	end
+end
+
+-- Sends the pictures on the screens of their place to a player.
+local function send_screens(name, state)
+	local place = state.place
+	for _, exhibit in ipairs(place.exhibits) do
+		local screen = exhibit.screen
+		if screen and not (screen.files[state] and screen.objects[name]) then
+			scene.show_screen(place, exhibit, name, state)  -- also removes what is left from an earlier visit
+			send_picture(name, state, screen, function(file)
+				if file and scene.is_valid(place) and exhibit.screen == screen
+						and table.indexof(place.exhibits, exhibit) > 0 then
+					scene.show_screen(place, exhibit, name, state)
+				end
+			end)
+		end
+	end
+end
+
+-- Gets the picture that page announces. callback(picture, or nil if it failed);
+-- no answer if the player is gone.
+local function load_picture(name, state, page, callback)
+	fetcher.blob(page.blob, function(data)
+		if not data then
+			return callback(nil)
+		end
+		picture_count = picture_count + 1
+		local picture = {number = picture_count, data = data, page = page, files = setmetatable({}, {__mode = "k"})}
+		send_picture(name, state, picture, function(file)
+			callback(file and picture or nil)
+		end)
+	end)
+end
+
+-- Puts a picture up for everybody on the island. Returns false if its thing is gone.
+local function put_up(place, exhibit, picture)
+	if not scene.add_screen(place, exhibit, picture) then
+		return false
+	end
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = nav.state(player)
+		if state and state.place == place then
+			send_screens(player:get_player_name(), state)
+		end
+	end
+	return true
+end
+
+local function show_image(player, state, page, opts)
+	local name, request, place = player:get_player_name(), state.request, state.place
+	load_picture(name, state, page, function(picture)
+		player = online(name, state)
+		if not player or state.request ~= request then
+			return
+		end
+		set_status(player, "")
+		if not picture then
+			reader.error(name, {url = page.url, message = "The picture could not be loaded."}, function()
+				nav.open(core.get_player_by_name(name), page.url, opts)
+			end)
+		elseif not (opts.exhibit and state.place == place and put_up(place, opts.exhibit, picture)) then
+			reader.image(name, page, picture.files[state])
+		end
+	end)
+end
+
+-- Does this player want pictures without clicking them?
+local AUTO = "smolrunner:load_pictures"
+
+function nav.loads_pictures(player)
+	return player:get_meta():get_int(AUTO) == 1
+end
+
+local function site_of(address)
+	return (address:match("^%a+://([^/?]*)") or ""):lower():gsub("^www%.", "")
+end
+
+-- The next picture to load: from the same site, and only while there is room.
+local function next_picture(place)
+	local screens, found = 0, nil
+	for _, exhibit in ipairs(place.exhibits) do
+		if exhibit.screen then
+			screens = screens + 1
+		elseif not found and exhibit.icon == "image" and not exhibit.tried
+				and site_of(exhibit.url) == site_of(place.page.url) then
+			found = exhibit
+		end
+	end
+	return screens < scene.MAX_SCREENS and found or nil
+end
+
+-- Loads the pictures of the place one after the other, while the player is there.
+local function load_pictures(name, state, place)
+	local player = online(name, state)
+	local exhibit = player and fetcher.has_helper and state.place == place and nav.loads_pictures(player)
+		and next_picture(place)
+	if not exhibit then
+		state.loading_pictures = state.loading_pictures ~= place and state.loading_pictures or nil
+		return
+	end
+	state.loading_pictures = place
+	exhibit.tried = true
+	fetcher.page(exhibit.url, nil, nil, function(page)
+		if page.kind ~= "image" or not online(name, state) then
+			return load_pictures(name, state, place)
+		end
+		load_picture(name, state, page, function(picture)
+			if picture and not exhibit.screen then
+				put_up(place, exhibit, picture)
+			end
+			load_pictures(name, state, place)
+		end)
+	end)
+end
+
+local function start_pictures(player, state)
+	if state.place and state.loading_pictures ~= state.place then
+		load_pictures(player:get_player_name(), state, state.place)
+	end
+end
+
+function nav.set_loads_pictures(player, on)
+	player:get_meta():set_int(AUTO, on and 1 or 0)
+	start_pictures(player, nav.state(player))
+	reader.update_panel(player)
+end
+
+-- Shows the picture of a screen in a window.
+local function enlarge(player, state, screen)
+	local name = player:get_player_name()
+	send_picture(name, state, screen, function(file)
+		if file then
+			reader.image(name, screen.page, file)
+		end
+	end)
+end
+
 -- Connects the player's place to the ones before and after it on their trail.
 local function connect(player, state)
 	remove_signposts(state)
@@ -133,6 +299,8 @@ local function arrive(player, state, place, entry, opts)
 	player:hud_change(state.hud_title, "text", shorten(place.page.title, 80))
 	player:hud_change(state.hud_url, "text", shorten(entry.url, 110))
 	connect(player, state)
+	send_screens(player:get_player_name(), state)
+	start_pictures(player, state)
 	reader.update_panel(player)
 end
 
@@ -171,35 +339,6 @@ local function enter(player, state, page, opts)
 		wanted = entry and entry.place and entry.place.plot}, done)
 end
 
-local image_count = 0
-
-local function show_image(player, state, page)
-	local name, request = player:get_player_name(), state.request
-	fetcher.blob(page.blob, function(data)
-		player = online(name, state)
-		if not player or state.request ~= request then
-			return
-		end
-		image_count = image_count + 1
-		local file = ("smolrunner_picture_%d.%s"):format(image_count, page.ext)
-		local ok = data and core.dynamic_add_media(
-			{filename = file, filedata = data, to_player = name, ephemeral = true},
-			function()
-				player = online(name, state)
-				if player and state.request == request then
-					set_status(player, "")
-					reader.image(name, page, file)
-				end
-			end)
-		if not ok then
-			set_status(player, "")
-			reader.error(name, {url = page.url, message = "The picture could not be loaded."}, function()
-				nav.open(core.get_player_by_name(name), page.url)
-			end)
-		end
-	end)
-end
-
 local function receive(player, state, page, opts)
 	local name = player:get_player_name()
 	page.search = page.search or opts.search
@@ -209,7 +348,7 @@ local function receive(player, state, page, opts)
 	if page.kind == "page" and layout.count_links(page) > 0 then
 		return enter(player, state, page, opts)
 	elseif page.kind == "image" then
-		return show_image(player, state, page)
+		return show_image(player, state, page, opts)
 	end
 	set_status(player, "")
 	if state.crossing then
@@ -228,7 +367,10 @@ local function receive(player, state, page, opts)
 		reader.error(name, page, function(fingerprint)
 			local again = core.get_player_by_name(name)
 			if again then
-				local retry = table.copy(opts)
+				local retry = {}
+				for key, value in pairs(opts) do
+					retry[key] = value
+				end
 				retry.accept = fingerprint
 				nav.open(again, page.url, retry)
 			end
@@ -238,7 +380,7 @@ end
 
 -- opts: title, query (answer to a question), accept (certificate), part,
 -- index (history entry to return to), fresh (skip the cache), search (the page
--- lists search results)
+-- lists search results), exhibit (the thing that was clicked)
 function nav.open(player, url, opts)
 	opts = opts or {}
 	url = url:trim()
@@ -285,11 +427,12 @@ function nav.open(player, url, opts)
 end
 
 -- Opens a link of a page, or asks for the words if it is a search form.
-function nav.follow(player, link, title)
+-- exhibit: the thing that was clicked, if it was one.
+function nav.follow(player, link, title, exhibit)
 	if link.ask then
 		reader.input(player:get_player_name(), {url = link.url, ask = link.ask, prompt = link.ask.prompt})
 	else
-		nav.open(player, link.url, {title = title})
+		nav.open(player, link.url, {title = title, exhibit = exhibit})
 	end
 end
 
@@ -310,11 +453,13 @@ function nav.activate(player, exhibit)
 		reader.page_at_line(player:get_player_name(), state.place.page, exhibit.line)
 	elseif exhibit.action then
 		nav[exhibit.action](player)
+	elseif exhibit.screen then
+		enlarge(player, state, exhibit.screen)
 	elseif exhibit.part then
 		state.request = state.request + 1
 		enter(player, state, state.place.page, {part = exhibit.part})
 	else
-		nav.follow(player, exhibit, exhibit.name)
+		nav.follow(player, exhibit, exhibit.name, exhibit)
 	end
 end
 

@@ -28,13 +28,13 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
 
 | Input | What it does |
 |---|---|
-| Click (either button) | Open a thing, also from far away |
+| Click (either button) | Open a thing, also from far away. A picture becomes a screen; click it again to see it large |
 | The small things at the entrance | Forward, reload, up, home, address, read as text, bookmark this page, your bookmarks |
 | The pillar in the middle of every island | Back to where you came from |
 | Walk over a bridge | Behind you: back to the page you came from. Straight ahead: forward again |
 | Walk into a terrace | Step up onto it, no jumping needed |
 | `K` | Fly |
-| `I` | The same controls anywhere, plus your history |
+| `I` | The same controls anywhere, plus your history, and a switch to show pictures without a click (off at first) |
 | `/go <address>` | Open an address; `gopher://` may be left out |
 | `/open <number>` | Open the thing with this number |
 

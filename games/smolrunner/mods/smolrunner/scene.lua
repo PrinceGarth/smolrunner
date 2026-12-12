@@ -35,6 +35,10 @@ local CONTROLS = {
 	{"bookmarks", "My marks", "Go to your bookmarks"},
 }
 local CONTROL_DISTANCE, CONTROL_SPACING = 6, 1.25
+-- Pictures that were clicked stand on their pedestals as screens.
+local SCREEN_W, SCREEN_H, SCREEN_MIN = 4.8, 2.7, 1.2
+local SCREEN_PIXELS = 24  -- per node at least, so that small pictures stay small
+scene.MAX_SCREENS = 12    -- on one island; older ones become icons again
 local KIOSK_HEIGHT = 2  -- pedestal nodes in the pillar at the middle of the island
 -- A reloaded island dissolves from the rim to the middle and grows back.
 local DISSOLVE_STEPS, DISSOLVE_TIME = 5, 0.15  -- steps each way, seconds per step
@@ -86,6 +90,11 @@ register("sign", {
 	selectionbox = {-1.6, -1, -0.4, 1.6, 1, 0.4},
 })
 
+register("screen", {
+	visual = "upright_sprite",
+	textures = {"blank.png", "blank.png"},
+})
+
 local function add_label(place, name, pos, yaw, text, width, opts)
 	local texture, ratio = label.texture(text, opts)
 	local height = width / ratio
@@ -130,10 +139,110 @@ local function clear_objects(place)
 	place.objects = {}
 end
 
+local function remove_object(list, object)
+	local i = table.indexof(list, object)
+	if i > 0 then
+		table.remove(list, i)
+	end
+end
+
+-- Shows the picture on an exhibit to one player, if they have its file. Every
+-- player has a file and an object of their own, because a client that has to
+-- draw a picture before it arrives keeps a wrong one.
+function scene.show_screen(place, exhibit, name, state)
+	local screen = exhibit.screen
+	local old = screen.objects[name]
+	if old then
+		old:remove()
+		remove_object(place.objects, old)
+		remove_object(exhibit.objects, old)
+		screen.objects[name] = nil
+	end
+	local file, page = screen.files[state], screen.page
+	local object = file and core.add_entity(screen.pos, "smolrunner:screen")
+	if not object then
+		return
+	end
+	if object.set_observers then
+		object:set_observers({[name] = true})
+	end
+	local w, h = screen.w, screen.h
+	object:set_properties({textures = {file, file}, visual_size = {x = w, y = h},
+		spritediv = {x = 1, y = page.frames or 1}, infotext = exhibit.name .. "\nClick to see it large",
+		selectionbox = {-w / 2, -h / 2, -0.1, w / 2, h / 2, 0.1, rotate = true}})
+	object:set_yaw(screen.yaw)
+	object:get_luaentity().exhibit = exhibit
+	if page.frames then
+		object:set_sprite({x = 0, y = 0}, page.frames, page.frame_time / 1000, false)
+	end
+	screen.objects[name] = object
+	place.objects[#place.objects + 1] = object
+	exhibit.objects[#exhibit.objects + 1] = object
+end
+
+-- The frame for the picture on an exhibit (see nav.lua); returns its height.
+local function add_frame(place, base, at, exhibit, site)
+	local screen = exhibit.screen
+	local w, h = screen.page.w, screen.page.h
+	local scale = math.min(SCREEN_W / w, SCREEN_H / h, math.max(1 / SCREEN_PIXELS, SCREEN_MIN / math.max(w, h)))
+	w, h = w * scale, h * scale
+	local frame_w, frame_h = w + 0.2, h + 0.2
+	screen.w, screen.h, screen.yaw, screen.objects = w, h, -at.angle, {}
+	screen.pos = vector.offset(base, 0, 1.05 + frame_h / 2, 0)
+	local frame = core.add_entity(vector.offset(screen.pos, math.sin(at.angle) * 0.04, 0, math.cos(at.angle) * 0.04),
+		"smolrunner:label")
+	if frame then
+		local x, y = math.ceil(frame_w * 20), math.ceil(frame_h * 20)
+		local texture = ("[fill:%dx%d:%s^[fill:%dx%d:1,1:#05070f"):format(x, y, site, x - 2, y - 2)
+		frame:set_properties({textures = {texture, texture}, visual_size = {x = frame_w, y = frame_h}})
+		frame:set_yaw(-at.angle)
+		place.objects[#place.objects + 1] = frame
+	end
+	return frame_h
+end
+
+local function site_color(place, strength)
+	return layout.hex(layout.site_color(scene.hue(place.page.url), strength))
+end
+
+-- What stands on the pedestal of exhibit number i, and its label.
+local function spawn_exhibit(place, i)
+	local exhibit, at, site = place.exhibits[i], place.places[i], site_color(place)
+	local base = vector.offset(place.plot.center, at.x, (at.ring - 1) * layout.TIER - 0.5, at.z)
+	local yaw, first = -at.angle, #place.objects + 1
+	if exhibit.icon == "info" then
+		local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, exhibit.name, 4.8,
+			{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6", border = site_color(place, 0.5)})
+		if sign then
+			sign:set_properties({infotext = "Read this text"})
+			sign:get_luaentity().exhibit = {action = "read", line = exhibit.line}
+		end
+	else
+		local height = 3.1
+		if exhibit.screen then
+			height = 1.1 + add_frame(place, base, at, exhibit, site)
+		else
+			add_thing(place, vector.offset(base, 0, 2.1, 0), yaw, exhibit.icon, exhibit,
+				exhibit.name .. "\n" .. exhibit.url)
+		end
+		add_label(place, "label", vector.offset(base, 0, height, 0), yaw,
+			exhibit.number .. ". " .. exhibit.name, 4.8,
+			{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon],
+			border = not LABEL_COLORS[exhibit.icon] and site or nil})
+	end
+	exhibit.objects = {unpack(place.objects, first)}
+	for _, player in ipairs(exhibit.screen and core.get_connected_players() or {}) do
+		local state = smolrunner.nav.state(player)
+		if state then
+			scene.show_screen(place, exhibit, player:get_player_name(), state)
+		end
+	end
+end
+
 local function spawn_objects(place)
 	clear_objects(place)
 	local center = place.plot.center
-	local site = layout.hex(layout.site_color(scene.hue(place.page.url)))
+	local site = site_color(place)
 	for i, control in ipairs(CONTROLS) do
 		local angle = (i - (#CONTROLS + 1) / 2) * CONTROL_SPACING / CONTROL_DISTANCE
 		local pos = center + scene.ENTRANCE
@@ -152,27 +261,50 @@ local function spawn_objects(place)
 		"Go back to where you came from")
 	add_label(place, "label", vector.offset(top, 0, 2.1, 0), 0, place.page.title or "", 4.8,
 		{columns = 22, lines = 3, grow_up = true, border = site})
-	for i, exhibit in ipairs(place.exhibits) do
-		local at = place.places[i]
-		local base = vector.offset(center, at.x, (at.ring - 1) * layout.TIER - 0.5, at.z)
-		local yaw = -at.angle
-		if exhibit.icon == "info" then
-			local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, exhibit.name, 4.8,
-				{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6",
-				border = layout.hex(layout.site_color(scene.hue(place.page.url), 0.5))})
-			if sign then
-				sign:set_properties({infotext = "Read this text"})
-				sign:get_luaentity().exhibit = {action = "read", line = exhibit.line}
-			end
-		else
-			add_thing(place, vector.offset(base, 0, 2.1, 0), yaw, exhibit.icon, exhibit,
-				exhibit.name .. "\n" .. exhibit.url)
-			add_label(place, "label", vector.offset(base, 0, 3.1, 0), yaw,
-				exhibit.number .. ". " .. exhibit.name, 4.8,
-				{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon],
-				border = not LABEL_COLORS[exhibit.icon] and site or nil})
+	for i in ipairs(place.exhibits) do
+		spawn_exhibit(place, i)
+	end
+end
+
+local function respawn_exhibit(place, i)
+	local old = {}
+	for _, object in ipairs(place.exhibits[i].objects or {}) do
+		old[object] = true
+		object:remove()
+	end
+	local kept = {}
+	for _, object in ipairs(place.objects) do
+		if not old[object] then
+			kept[#kept + 1] = object
 		end
 	end
+	place.objects = kept
+	spawn_exhibit(place, i)
+end
+
+-- Shows a picture on the pedestal of its exhibit. Returns false if that is not
+-- there any more.
+function scene.add_screen(place, exhibit, screen)
+	local i = scene.is_valid(place) and not place.waiting and table.indexof(place.exhibits, exhibit) or -1
+	if i < 1 then
+		return false
+	end
+	local oldest, count
+	for j, other in ipairs(place.exhibits) do
+		if other.screen and other ~= exhibit then
+			count = (count or 0) + 1
+			if not oldest or other.screen.number < place.exhibits[oldest].screen.number then
+				oldest = j
+			end
+		end
+	end
+	if count and count >= scene.MAX_SCREENS then
+		place.exhibits[oldest].screen = nil
+		respawn_exhibit(place, oldest)
+	end
+	exhibit.screen = screen
+	respawn_exhibit(place, i)
+	return true
 end
 
 local function is_standing(place)

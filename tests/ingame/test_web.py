@@ -27,6 +27,9 @@ PAGES = {
     "/linked": (200, {}, b"<a href='/two.html'><img src='/moving.gif'></a>"),
 }
 
+SCREENS = "(function() local n = 0 for _, o in ipairs(place.objects) do " \
+          "if o:get_pos() and o:get_luaentity().name == 'smolrunner:screen' then n = n + 1 end end return n end)()"
+
 
 class Game(unittest.TestCase):
     options = {}
@@ -158,9 +161,69 @@ class WithHelper(WebPages):
     def test_moving_gif(self):
         self.open(self.base + "/linked")
         self.expect_address(self.base + "/linked")
+        self.player.run('FORM["alice"] = nil')
+        self.player.click_link(2)
+        self.rig.wait_for(lambda: self.player.get("place.exhibits[2].screen ~= nil") == "true", 20, "the screen")
+        self.assertEqual(self.player.get('FORM["alice"]'), "nil", "the first click opens no window")
+        self.assertEqual(self.player.get(SCREENS), "1")
+        # The second one shows it large, without loading it again.
+        moving = PAGES.pop("/moving.gif")
+        self.addCleanup(PAGES.__setitem__, "/moving.gif", moving)
+        time.sleep(1)
         self.player.click_link(2)
         self.player.expect_window("animated_image[")
         self.player.expect_window(";2;200]")
+        self.player.run('core.close_formspec("alice", "")')
+        # Objects that the engine drops come back with the screen.
+        self.player.run("s.place.objects[1]:remove()")
+        self.rig.wait_for(lambda: self.player.get("place.objects[1]:get_pos() ~= nil") == "true", 10, "the objects")
+        self.assertEqual(self.player.get(SCREENS), "1")
+        self.player.act("reload")
+        self.rig.wait_for(lambda: self.player.get("place.waiting == nil") == "true", 20, "the island to be back")
+        self.assertEqual(self.player.get(SCREENS), "0", "a reload starts afresh")
+
+    def test_pictures_without_clicks(self):
+        """Off at first; then only for pictures of the same site."""
+        asked = []
+
+        class Pages(dict):
+            def get(self, path, default=None):
+                asked.append(path)
+                return super().get(path, default)
+        other = serve_http(Pages({"/b.gif": PAGES["/a.gif"]}))
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        PAGES["/mixed"] = (200, {}, b"<img src='/a.gif'><img src='/gone.gif'><img src='http://127.0.0.1:%d/b.gif'>"
+                                    b"<img src='/moving.gif'>" % other.server_address[1])
+        self.addCleanup(PAGES.pop, "/mixed")
+        self.open(self.base + "/mixed")
+        self.expect_address(self.base + "/mixed")
+        time.sleep(2)
+        self.assertEqual(self.player.get(SCREENS), "0")
+        toggle = 'for _, f in ipairs(core.registered_on_player_receive_fields) do if f(p, "", {pictures = "%s"}) then break end end'
+        self.player.run(toggle % "true")
+        self.addCleanup(self.player.run, toggle % "false")
+        self.rig.wait_for(lambda: self.player.get(SCREENS) == "2", 20, "two screens")
+        time.sleep(1)
+        self.assertEqual(self.player.get("place.exhibits[1].screen and place.exhibits[4].screen and not place.exhibits[3].screen"), "true")
+        self.assertEqual(asked, [])
+        self.player.act("reload")
+        self.rig.wait_for(lambda: self.player.get("place.waiting == nil and " + SCREENS) == "2", 20, "the screens to be back")
+
+    def test_many_screens(self):
+        """Only the latest ones stay."""
+        for i in range(14):
+            PAGES[f"/p{i}.gif"] = PAGES["/a.gif"]
+            self.addCleanup(PAGES.pop, f"/p{i}.gif")
+        PAGES["/gallery"] = (200, {}, b"".join(b"<p><img src='/p%d.gif'>" % i for i in range(14)))
+        self.addCleanup(PAGES.pop, "/gallery")
+        self.open(self.base + "/gallery")
+        self.expect_address(self.base + "/gallery")
+        for i in range(1, 15):
+            self.player.run(f"s.last_click = nil N.activate(p, s.place.exhibits[{i}])")
+            self.rig.wait_for(lambda: self.player.get(f"place.exhibits[{i}].screen ~= nil") == "true", 20, "the screen")
+        self.assertEqual(self.player.get(SCREENS), "12")
+        self.assertEqual(self.player.get("place.exhibits[2].screen == nil and place.exhibits[3].screen ~= nil"), "true")
 
     def test_redirect(self):
         """Only the helper knows where a redirect leads, and with it where links start."""

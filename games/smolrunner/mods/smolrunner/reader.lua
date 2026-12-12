@@ -213,7 +213,7 @@ function reader.update_panel(player)
 		past[i] = esc(entry.title .. part .. "  " .. entry.url)
 	end
 	player:set_inventory_formspec(table.concat({
-		"formspec_version[6]size[18,11.5]",
+		("formspec_version[6]size[18,%f]"):format(smolrunner.fetcher.has_helper and 12.2 or 11.5),
 		("box[0.5,0.9;13,0.9;#26345a]field[0.5,0.9;13,0.9;address;Address;%s]"):format(esc(here and here.url or "")),
 		"button_exit[13.8,0.9;1.8,0.9;go;Go]button_exit[15.7,0.9;1.8,0.9;reload;Reload]",
 		"button_exit[0.5,2.2;2.6,0.8;back;Back]button_exit[3.3,2.2;2.6,0.8;forward;Forward]",
@@ -224,6 +224,8 @@ function reader.update_panel(player)
 		("textlist[0.5,3.9;8.3,7.1;marks;%s;0]"):format(table.concat(marks, ",")),
 		"label[9.2,3.6;History (double-click to open)]",
 		("textlist[9.2,3.9;8.3,7.1;history;%s;%d]"):format(table.concat(past, ","), state.index),
+		smolrunner.fetcher.has_helper and ("checkbox[0.5,11.6;pictures;Show this site's pictures without a click;%s]")
+			:format(tostring(smolrunner.nav.loads_pictures(player))) or "",
 	}))
 end
 
@@ -242,6 +244,8 @@ local function panel_fields(player, fields)
 		nav.go_to_history(player, past)
 	elseif fields.go or fields.key_enter_field == "address" then
 		nav.open(player, fields.address or "")
+	elseif fields.pictures then
+		nav.set_loads_pictures(player, fields.pictures == "true")
 	else
 		for _, action in ipairs({"back", "forward", "up", "home", "reload", "read", "bookmark"}) do
 			if fields[action] then
