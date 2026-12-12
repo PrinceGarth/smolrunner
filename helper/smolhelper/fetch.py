@@ -1,4 +1,4 @@
-"""Fetch gopher:// and gemini:// addresses and describe the result."""
+"""Fetch gopher://, gemini:// and nex:// addresses and describe the result."""
 import hashlib
 import ipaddress
 import json
@@ -37,6 +37,8 @@ class Fetcher:
         # Gemini uses self-signed certificates; check_trust() pins them instead.
         self.tls.verify_mode = ssl.CERT_NONE
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        # The web has certificate authorities, so there everything is checked.
+        self.web_tls = ssl.create_default_context()
 
     # -- network ----------------------------------------------------------
 
@@ -107,27 +109,40 @@ class Fetcher:
 
     def fetch(self, url, query=None, accept=None):
         """Return (page, blob). blob is image data for pages of kind image."""
+        return self.guarded(url, self.open, query, accept)
+
+    def web(self, url):
+        """The same for http:// and https://, but text is returned as {url, type, text}."""
+        from . import web
+        return self.guarded(url, lambda address: web.open_page(self, address))
+
+    @staticmethod
+    def guarded(url, action, *args):
+        """Run action(url, ...) and turn its errors into pages."""
         try:
             url = urls.normalize(url)
-            scheme = url.partition(":")[0]
-            if scheme == "gopher":
-                page, blob = self.gopher(url, query)
-            elif scheme == "gemini":
-                page, blob = self.gemini(url, query, accept)
-            elif scheme == "nex":
-                page, blob = self.nex(url)
-            else:
-                return {"kind": "external", "url": url, "title": url}, None
-            if len(page.get("lines", ())) > MAX_LINES:
-                page["lines"] = page["lines"][:MAX_LINES] + [{"t": "text", "s": "[Page cut off here: too long]"}]
-            page["up"] = urls.parent(page["url"])
-            return page, blob
+            return action(url, *args)
         except FetchError as e:
             return {"kind": "error", "url": url, "message": str(e), **e.extra}, None
         except (urls.BadURL, images.ImageError) as e:
             return {"kind": "error", "url": url, "message": str(e)}, None
         except (OSError, ssl.SSLError) as e:
             return {"kind": "error", "url": url, "message": f"Connection failed: {e}"}, None
+
+    def open(self, url, query, accept):
+        scheme = url.partition(":")[0]
+        if scheme == "gopher":
+            page, blob = self.gopher(url, query)
+        elif scheme == "gemini":
+            page, blob = self.gemini(url, query, accept)
+        elif scheme == "nex":
+            page, blob = self.nex(url)
+        else:
+            return {"kind": "external", "url": url, "title": url}, None
+        if len(page.get("lines", ())) > MAX_LINES:
+            page["lines"] = page["lines"][:MAX_LINES] + [{"t": "text", "s": "[Page cut off here: too long]"}]
+        page["up"] = urls.parent(page["url"])
+        return page, blob
 
     def image_page(self, url, title, data):
         data, ext, w, h = images.prepare(data)
@@ -160,7 +175,7 @@ class Fetcher:
             return self.image_page(url, title, data)
         text = parse.decode(data)
         if u.type == "h":
-            return {"kind": "page", "format": "text", "url": url, "title": title, "lines": parse.html(text)}, None
+            return {"kind": "page", "format": "html", "url": url, "title": title, "source": text}, None
         return {"kind": "page", "format": "text", "url": url, "title": title,
                 "lines": parse.plain(text, gopher=True)}, None
 
@@ -244,8 +259,8 @@ class Fetcher:
             return {"kind": "page", "format": "gemtext", "url": url, "title": title, "lines": lines,
                     "search": bool(urlsplit(url).query)}, None
         if mime == "text/html":
-            return {"kind": "page", "format": "text", "url": url, "title": title,
-                    "lines": parse.html(parse.decode(body, charset))}, None
+            return {"kind": "page", "format": "html", "url": url, "title": title,
+                    "source": parse.decode(body, charset)}, None
         if mime.startswith("text/"):
             return {"kind": "page", "format": "text", "url": url, "title": title,
                     "lines": parse.plain(parse.decode(body, charset))}, None

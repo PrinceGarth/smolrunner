@@ -68,10 +68,10 @@ def sandbox_command(state):
             command += ["--symlink", os.readlink(path), str(path)]
         elif path.exists():
             command += ["--ro-bind", str(path), str(path)]
-    # Name lookup, TLS settings and library loading. Links are resolved because
+    # Name lookup, TLS settings and certificates, and library loading. Links are resolved because
     # their targets (such as /run/systemd) do not exist in the sandbox.
-    for name in ("resolv.conf", "hosts", "nsswitch.conf", "gai.conf", "ssl", "pki/tls", "crypto-policies",
-                 "ld.so.cache", "ld.so.preload"):
+    for name in ("resolv.conf", "hosts", "nsswitch.conf", "gai.conf", "ssl", "pki/tls", "pki/ca-trust",
+                 "ca-certificates", "crypto-policies", "ld.so.cache", "ld.so.preload"):
         path = Path("/etc", name)
         if path.exists():
             command += ["--ro-bind", str(path.resolve()), str(path)]

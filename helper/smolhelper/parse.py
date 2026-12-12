@@ -3,9 +3,6 @@
 A line is {"t": kind, "s": text}, where kind is text, pre, h1, h2, h3, quote,
 list or link. Links also carry "url" and "icon" (which 3D object to show).
 """
-import re
-from html.parser import HTMLParser
-
 from . import urls
 
 GOPHER_ICONS = {
@@ -152,39 +149,3 @@ def plain(text, gopher=False):
     if gopher and out and out[-1] == ".":
         out.pop()
     return [{"t": "pre", "s": clean(line)} for line in out]
-
-
-class _HTML(HTMLParser):
-    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "ul", "ol", "table", "hr"}
-
-    def __init__(self):
-        super().__init__()
-        self.parts, self.skip, self.pre = [], 0, 0
-
-    def handle_starttag(self, tag, attrs):
-        self.skip += tag in ("script", "style")
-        self.pre += tag == "pre"
-        if tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        self.skip -= tag in ("script", "style") and self.skip > 0
-        self.pre -= tag == "pre" and self.pre > 0
-        if tag in self.BLOCK:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.skip:
-            self.parts.append(data if self.pre else re.sub(r"\s+", " ", data))
-
-
-def html(text):
-    p = _HTML()
-    p.feed(text)
-    p.close()
-    lines = []
-    for line in "".join(p.parts).split("\n"):
-        line = clean(line)
-        if line.strip() or (lines and lines[-1]["s"]):
-            lines.append({"t": "text", "s": line})
-    return lines

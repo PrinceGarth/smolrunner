@@ -43,6 +43,16 @@ class Sandbox(unittest.TestCase):
         self.assertLessEqual(set(seen.pop("env")), {"LANG", "PATH", "PWD", "LC_CTYPE"})
         self.assertEqual({k for k, v in seen.items() if v}, set())
 
+    def test_certificates(self):
+        """Without the system's certificates, no HTTPS page would open."""
+        probe = ("import glob, ssl\n"
+                 "paths = ssl.get_default_verify_paths()\n"
+                 "files = [paths.cafile] if paths.cafile else glob.glob(paths.capath + '/*')[:20]\n"
+                 "print(files and all('BEGIN' in open(f, errors='replace').read() for f in files))")
+        command = launcher["sandbox_command"](self.state)
+        out = subprocess.run(command[:command.index("-I")] + ["-I", "-c", probe], capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "True"), out.stderr)
+
     def test_helper_answers_and_quits(self):
         process, port = launcher["start_helper"](self.state, "secret", False, True)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

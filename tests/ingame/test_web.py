@@ -1,4 +1,4 @@
-"""Web pages in a real client, without the helper. Takes about two minutes."""
+"""Web pages in a real client, with and without the helper. Takes about two minutes."""
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +15,8 @@ PAGES = {
     "/find": (200, {}, b"<form action='/s'><input type=hidden name=l value=en><input name=q></form>"),
     "/s?l=en&q=gopher+holes": (200, {}, b"".join(b"<p><a href='/r%d'>Result %d</a>" % (i, i) for i in range(30))),
     "/go": (200, {}, b"<meta http-equiv=refresh content='0; URL=/two.html'>"),
+    "/moved": (302, {"Location": "/deep/er.html"}, b""),
+    "/deep/er.html": (200, {}, b"<a href='../two.html'>Two</a>"),
     "/a.gif": (200, {"Content-Type": "image/gif"}, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9"
                                                    b"\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00"
                                                    b"\x02\x02D\x01\x00;"),
@@ -108,6 +110,19 @@ class WithoutHelper(WebPages):
     def test_default_scheme(self):
         self.open(self.host + "/")
         self.player.expect_window(f"https://{self.host}/")
+
+
+class WithHelper(WebPages):
+    def test_gif(self):
+        self.open(self.base + "/a.gif")
+        self.player.expect_window("image[")
+
+    def test_redirect(self):
+        """Only the helper knows where a redirect leads, and with it where links start."""
+        self.open(self.base + "/moved")
+        self.expect_address(self.base + "/deep/er.html")
+        self.player.click_link(1)
+        self.expect_address(self.base + "/two.html")
 
 
 class WithoutNetwork(Game):
