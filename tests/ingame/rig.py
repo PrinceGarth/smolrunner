@@ -170,6 +170,12 @@ class Rig:
         (mod / "mod.conf").write_text("name = smoltest\ndepends = smolrunner\n")
         (mod / "init.lua").write_text(TEST_MOD)
         if helper:
+            # As if an older version were installed; the launcher must not start that.
+            decoy = self.dir / "user/games/smolrunner"
+            (decoy / "mods/smolrunner").mkdir(parents=True)
+            (decoy / "game.conf").write_text("title = Decoy\n")
+            (decoy / "mods/smolrunner/mod.conf").write_text("name = smolrunner\n")
+            (decoy / "mods/smolrunner/init.lua").write_text('error("decoy")\n')
             command, env = [sys.executable, str(ROOT / "smolrunner"), "--server", "--port", str(self.port),
                             "--allow-private", "--no-helper-sandbox", "--engine", str(self.engine),
                             "--data", str(self.dir / "data")], {}
@@ -214,6 +220,14 @@ class Rig:
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait()
+            # The launcher ends before the engine it started, which still has the port.
+            end = time.monotonic() + 10
+            try:
+                while True:
+                    os.killpg(process.pid, 0 if time.monotonic() < end else signal.SIGKILL)
+                    time.sleep(0.1)
+            except ProcessLookupError:
+                pass
         self.tmp.cleanup()
 
 

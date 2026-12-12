@@ -17,7 +17,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FLATPAK_ID = "org.luanti.luanti"
-WORLD_MT = """gameid = smolrunner
+# Not just "smolrunner": Luanti would prefer an installed game of that name,
+# for example from ContentDB, to the one that belongs to this launcher.
+GAME_ID = "smolrunner_launcher"
+WORLD_MT = f"""gameid = {GAME_ID}
 world_name = smolrunner
 backend = dummy
 player_backend = sqlite3
@@ -49,6 +52,25 @@ def carry_over(old, new):
                 db.execute("UPDATE entries SET modname = 'smolrunner' WHERE modname = 'gophervr'")
         copy.rename(new)
     print(f"Copied your bookmarks and settings from {old} to {new}. The old folder is no longer used.")
+
+
+def prepare_game(data):
+    """Offer our copy of the game to Luanti under its own ID, also to worlds that used the old one."""
+    link, target = data / "games" / GAME_ID, ROOT / "games/smolrunner"
+    link.parent.mkdir(exist_ok=True)
+    if link.exists() and not link.is_symlink():
+        sys.exit(f"{link} should be a link that this program makes, but something else is there. Please move it away.")
+    if not link.is_symlink() or Path(os.readlink(link)) != target:
+        with tempfile.TemporaryDirectory(prefix=".link-", dir=data) as tmp:
+            new = Path(tmp, GAME_ID)
+            new.symlink_to(target)
+            new.replace(link)
+    world = data / "world/world.mt"
+    if world.exists():
+        old = world.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = [f"gameid = {GAME_ID}\n" if line.strip() == "gameid = smolrunner" else line for line in old]
+        if lines != old:
+            world.write_text("".join(lines), encoding="utf-8")
 
 
 def sandbox_command(state):
@@ -109,7 +131,7 @@ def engine_command(data, override):
     """The command that runs Luanti, and the environment it needs."""
     # A proxy configured for the desktop must not see requests to the helper.
     no_proxy = ",".join(filter(None, [os.environ.get("no_proxy") or os.environ.get("NO_PROXY"), "127.0.0.1"]))
-    env = {"LUANTI_GAME_PATH": str(ROOT / "games"), "no_proxy": no_proxy, "NO_PROXY": no_proxy}
+    env = {"LUANTI_GAME_PATH": str(data / "games"), "no_proxy": no_proxy, "NO_PROXY": no_proxy}
     if override:
         return [override], env
     for name in ("luanti", "minetest"):
@@ -161,6 +183,7 @@ def main():
     data.chmod(0o700)
     if not (world / "world.mt").exists():
         (world / "world.mt").write_text(WORLD_MT, encoding="utf-8")
+    prepare_game(data)
 
     state = data / "helper"
     state.mkdir(exist_ok=True)
@@ -178,7 +201,7 @@ def main():
         "name": "",
         "address": "",
     })
-    command += ["--config", str(config), "--world", str(world), "--gameid", "smolrunner"]
+    command += ["--config", str(config), "--world", str(world), "--gameid", GAME_ID]
     if args.server:
         command += ["--server", "--port", str(args.port)]
     else:
