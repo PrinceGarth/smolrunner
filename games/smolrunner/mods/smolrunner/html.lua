@@ -5,6 +5,7 @@
 -- The source is read once from start to end. Open elements are only counted,
 -- so neither broken nor deeply nested pages can make this slow or fail.
 local html = {}
+local url = smolrunner.url  -- url.lua has to be loaded first
 
 local MAX_LINES = 20000
 local TOO_LONG = "[Page cut off here: too long]"
@@ -206,6 +207,50 @@ function html.plain(text)
 	return lines
 end
 
+-- Links --------------------------------------------------------------------
+
+-- Which thing stands for a link; the same as in the helper's parse.py.
+local GOPHER_ICONS = {
+	["0"] = "text", ["1"] = "menu", ["2"] = "telnet", ["3"] = "error", ["7"] = "search", ["8"] = "telnet",
+	T = "telnet", g = "image", I = "image", p = "image", [":"] = "image", s = "sound", ["<"] = "sound",
+	h = "web", M = "text", c = "text", x = "text",
+}
+local EXTENSIONS = {}
+for icon, names in pairs({
+	image = "png jpg jpeg gif webp bmp",
+	sound = "ogg mp3 wav flac opus mid",
+	binary = "zip gz tar pdf exe iso epub bin 7z xz",
+	text = "txt md c py log",
+}) do
+	for name in names:gmatch("%S+") do
+		EXTENSIONS[name] = icon
+	end
+end
+
+local function icon_for(address)
+	local scheme, path = address:match("^(%a+)://[^/?]*([^?]*)")
+	if scheme == "gopher" then
+		return path:sub(2, 2) == "" and "menu" or GOPHER_ICONS[path:sub(2, 2)] or "binary"
+	elseif scheme == "telnet" then
+		return "telnet"
+	end
+	local icon = path and EXTENSIONS[(path:match("%.(%w+)$") or ""):lower()]
+	if scheme == "nex" then
+		return path:find("/$") and "menu" or icon or "text"
+	end
+	return icon or scheme == "gemini" and "capsule" or "web"
+end
+
+-- What to call a link that has no name of its own.
+local function file_name(address)
+	local host, path = address:match("^%a+://([^/?]*)([^?]*)")
+	local name = path:match("([^/]+)/*$") or host
+	name = name:gsub("%%(%x%x)", function(digits)
+		return string.char(tonumber(digits, 16))
+	end)
+	return clean((repair_utf8(name)))
+end
+
 -- HTML ---------------------------------------------------------------------
 
 local function set(names)
@@ -225,7 +270,7 @@ local VOID = set("area base br col embed frame hr img input link meta param sour
 -- These end when the next one of their kind starts.
 local SELF_CLOSING = set("p li dt dd tr td th")
 -- Everything up to the end tag is left out.
-local DROPPED = set("script style textarea select template title svg object applet")
+local DROPPED = set("script style textarea select button template title svg object applet")
 -- Without their end tag, these swallow the rest of the page, as in browsers.
 local SWALLOWS = set("script style")
 local STYLE = {b = "b", strong = "b", i = "i", em = "i", cite = "i", dfn = "i", var = "i",
@@ -285,7 +330,9 @@ local function new_writer()
 		if visible then
 			local out, whole = {}, {}
 			for i, span in ipairs(spans) do
-				out[i] = {s = table.concat(span.parts), b = span.b, i = span.i, mono = span.mono}
+				local link = span.link or {}
+				out[i] = {s = table.concat(span.parts), b = span.b, i = span.i, mono = span.mono,
+					url = link.url, icon = link.icon}
 			end
 			if t ~= "pre" then
 				out[1].s = out[1].s:match("^%s*(.*)$")
@@ -300,9 +347,13 @@ local function new_writer()
 			local plain = true
 			for i, span in ipairs(out) do
 				whole[i] = span.s
-				plain = plain and not (span.b or span.i or span.mono)
+				plain = plain and not (span.b or span.i or span.mono or span.url)
 			end
-			lines[#lines + 1] = {t = t, s = table.concat(whole), spans = not plain and out or nil}
+			if #out == 1 and out[1].url and t ~= "pre" then
+				lines[#lines + 1] = {t = "link", s = out[1].s, url = out[1].url, icon = out[1].icon}
+			else
+				lines[#lines + 1] = {t = t, s = table.concat(whole), spans = not plain and out or nil}
+			end
 			writer.bullet = false
 		elseif keep then
 			lines[#lines + 1] = {t = t, s = ""}
@@ -310,18 +361,27 @@ local function new_writer()
 		spans, column, after_space, visible = {}, 0, true, false
 	end
 
-	local function add(text)
+	-- link is what the text leads to: nil or {url, icon}.
+	local function add(text, link)
 		if text == "" then
 			return
 		end
 		local b, i, mono = style.b > 0 or nil, style.i > 0 or nil, style.mono > 0 or nil
 		local last = spans[#spans]
-		if not last or last.b ~= b or last.i ~= i or last.mono ~= mono then
-			last = {parts = {}, b = b, i = i, mono = mono}
+		if last and link and last.link == link then
+			-- A link is one piece, so it only has the styles of all its parts.
+			last.b, last.i, last.mono = last.b and b, last.i and i, last.mono and mono
+		elseif not last or last.link ~= link or last.b ~= b or last.i ~= i or last.mono ~= mono then
+			last = {parts = {}, b = b, i = i, mono = mono, link = link}
 			spans[#spans + 1] = last
 		end
 		last.parts[#last.parts + 1] = text
-		visible = visible or text:find("%S") ~= nil
+		if text:find("%S") then
+			visible = true
+			if link then
+				link.named = true
+			end
+		end
 	end
 
 	local function add_preformatted(text)
@@ -334,13 +394,13 @@ local function new_writer()
 		for line in (text .. "\n"):gmatch("([^\n]*)\n") do
 			if not first then
 				writer.finish(true)
-				if #lines >= MAX_LINES then
+				if #lines > MAX_LINES then
 					return
 				end
 			end
 			first = false
 			line, column = expand_tabs(line, column)
-			add(clean(line))
+			add(clean(line), writer.link)
 		end
 	end
 
@@ -354,21 +414,166 @@ local function new_writer()
 		end
 		if text ~= "" then
 			after_space = text:sub(-1) == " "
-			add(clean((entities(text):gsub("%s", " "))))
+			add(clean((entities(text):gsub("%s", " "))), writer.link)
 		end
+	end
+
+	-- Adds a name that is not part of the text, such as that of a picture.
+	function writer.name(text, link)
+		local around = writer.link == link and link or nil
+		if not after_space then
+			add(" ", around)
+		end
+		add(text, link)
+		add(" ", around)
+		after_space = true
 	end
 
 	return writer
 end
 
--- HTML -> {title, lines}. source must be UTF-8.
+local function is_tiny(attrs)
+	local function tiny(size)
+		size = tonumber((size or ""):match("^%s*(%d+)"))
+		return size and size <= 2
+	end
+	return tiny(attrs.width) or tiny(attrs.height)
+end
+
+local function host_of(address)
+	return address:match("^%a+://([^/?]*)") or address
+end
+
+-- HTML -> {title, lines, refresh = {url, delay}}. source must be UTF-8. final
+-- tells whether address is where the page really came from, after redirects.
 function html.parse(source, address, final)
 	local lower = source:lower()
 	local writer = new_writer()
-	local page = {lines = writer.lines}
+	local page = {lines = {}}
 	local pos = 1
 	local hidden, depth          -- the hidden element we are in
 	local never_closed = {}      -- names whose end tag does not come any more
+	local base = final and address or url.folder_guess(address)
+	local has_base = false       -- whether the page names its base itself
+	local here = url.join(address, "")
+	local form                   -- the form we are in
+	local known = {}             -- href -> address, because resolving is slow
+
+	local function resolve(ref)
+		if not ref then
+			return nil
+		end
+		if known[ref] == nil then
+			local target = url.join(base, entities(ref, true))
+			known[ref] = target ~= here and target or false
+		end
+		return known[ref] or nil
+	end
+
+	local function set_base(target)
+		if target then
+			base, known = target, {}
+		end
+	end
+
+	local function end_link()
+		local link = writer.link
+		if link and not link.named and link.picture then
+			writer.name(link.picture, link)
+		end
+		writer.link = nil
+	end
+
+	local function named_link(target, name, icon)
+		local link = {url = target, icon = icon or icon_for(target)}
+		writer.name(name ~= "" and name or file_name(target), link)
+	end
+
+	local function picture(attrs)
+		local target = resolve(attrs.src)
+		local alt = tidy(attrs.alt or "")
+		if is_tiny(attrs) then
+			return
+		elseif writer.link then
+			if alt ~= "" then
+				writer.name(alt, writer.link)
+			elseif target then
+				writer.link.picture = writer.link.picture or file_name(target)
+			end
+		elseif target then
+			named_link(target, alt, "image")
+		end
+	end
+
+	-- Frames and parts of image maps get lines of their own.
+	local function separate_link(ref, name)
+		local target = resolve(ref)
+		if target then
+			end_link()
+			writer.finish()
+			named_link(target, tidy(name or ""))
+			writer.finish()
+		end
+	end
+
+	local function end_form()
+		if form and form.simple and form.line then
+			local line, host = form.line, host_of(form.url)
+			line.t, line.s, line.url, line.icon = "link", "Search " .. host, form.url, "search"
+			line.ask = {field = form.field, hidden = form.hidden, prompt = form.prompt or line.s}
+		end
+		form = nil
+	end
+
+	local function begin_form(attrs)
+		end_form()
+		local method = (attrs.method or ""):lower():gsub("%s", "")
+		local action = tidy(attrs.action or "", true)
+		local target = action ~= "" and url.join(base, action) or action == "" and address:gsub("[?#].*", "")
+		form = {url = target, hidden = {},
+			simple = (method == "" or method == "get") and target and target:find("^https?://") ~= nil}
+	end
+
+	local function form_field(attrs)
+		local kind, name = (attrs.type or "text"):lower(), entities(attrs.name or "", true)
+		if not form or name == "" or attrs.disabled then
+			return
+		end
+		local value = entities(attrs.value or "", true)
+		if kind == "hidden" then
+			form.hidden[#form.hidden + 1] = {name, value}
+		elseif kind == "checkbox" or kind == "radio" then
+			if attrs.checked then
+				form.hidden[#form.hidden + 1] = {name, attrs.value and value or "on"}
+			end
+		elseif kind == "text" or kind == "search" then
+			form.simple = form.simple and not form.line
+			if form.simple then
+				writer.finish()
+				-- Keeps the place until the whole form is known.
+				form.line = {}
+				writer.lines[#writer.lines + 1] = form.line
+				form.field = name
+				local prompt = tidy(attrs.placeholder or "")
+				form.prompt = prompt ~= "" and prompt or nil
+			end
+		elseif kind ~= "submit" and kind ~= "button" and kind ~= "image" and kind ~= "reset" then
+			form.simple = false
+		end
+	end
+
+	local function meta(attrs)
+		if page.refresh or (attrs["http-equiv"] or ""):lower() ~= "refresh" then
+			return
+		end
+		local content = entities(attrs.content or "", true)
+		local delay = tonumber(content:match("^%s*([%d.]+)"))
+		local target = content:match("[;,%s]%s*[uU][rR][lL]%s*=%s*(.*)$")
+		target = target and url.join(base, (target:gsub("[\"']", "")))
+		if delay and target then
+			page.refresh = {url = target, delay = delay}
+		end
+	end
 
 	local function open_tag(name, attrs)
 		if BLOCK[name] then
@@ -376,6 +581,36 @@ function html.parse(source, address, final)
 		end
 		if STYLE[name] then
 			writer.style[STYLE[name]] = writer.style[STYLE[name]] + 1
+		elseif name == "a" then
+			end_link()
+			local target = resolve(attrs.href)
+			writer.link = target and {url = target, icon = icon_for(target)}
+		elseif name == "img" then
+			picture(attrs)
+		elseif name == "frame" or name == "iframe" then
+			if not is_tiny(attrs) then
+				separate_link(attrs.src, attrs.title or attrs.name)
+			end
+		elseif name == "area" then
+			separate_link(attrs.href, attrs.alt or attrs.title)
+		elseif name == "form" then
+			begin_form(attrs)
+		elseif name == "input" then
+			form_field(attrs)
+		elseif name == "meta" then
+			meta(attrs)
+		elseif name == "base" then
+			if attrs.href and not has_base then
+				has_base = true
+				set_base(url.join(address, entities(attrs.href, true)))
+			end
+		elseif name == "link" then
+			if not final and not has_base and (attrs.rel or ""):lower() == "canonical" and attrs.href then
+				local target = url.join(address, entities(attrs.href, true))
+				if target and here and host_of(target) == host_of(here) then
+					set_base(target)
+				end
+			end
 		elseif name == "br" then
 			writer.finish(writer.pre > 0)
 		elseif name:find("^h[1-6]$") then
@@ -393,7 +628,11 @@ function html.parse(source, address, final)
 		if BLOCK[name] then
 			writer.finish()
 		end
-		if STYLE[name] then
+		if name == "a" then
+			end_link()
+		elseif name == "form" then
+			end_form()
+		elseif STYLE[name] then
 			writer.style[STYLE[name]] = math.max(0, writer.style[STYLE[name]] - 1)
 		elseif name:find("^h[1-6]$") then
 			writer.heading = nil
@@ -422,7 +661,7 @@ function html.parse(source, address, final)
 		return true
 	end
 
-	while #writer.lines < MAX_LINES do
+	while #writer.lines <= MAX_LINES do
 		local tag = source:find("<", pos, true)
 		if not hidden and tag ~= pos then
 			writer.text(source:sub(pos, (tag or 0) - 1))
@@ -457,7 +696,13 @@ function html.parse(source, address, final)
 				end
 				hidden, depth = name, 1
 			end
+			if VOID[name] and is_hidden(attrs) then
+				name = "hidden"  -- no such element, so nothing happens
+			end
 			if closing == "" and DROPPED[name] then
+				if form and (name == "textarea" or name == "select") then
+					form.simple = false
+				end
 				hidden = name ~= hidden and hidden or nil
 				if not drop(name) then
 					break
@@ -484,12 +729,16 @@ function html.parse(source, address, final)
 			pos = tag + 1
 		end
 	end
+	end_link()
 	writer.finish()
-	if #writer.lines >= MAX_LINES then
-		for i = #writer.lines, MAX_LINES + 1, -1 do
-			writer.lines[i] = nil
+	end_form()
+	for _, line in ipairs(writer.lines) do
+		if #page.lines == MAX_LINES then
+			page.lines[#page.lines + 1] = {t = "text", s = TOO_LONG}
+			break
+		elseif line.t then  -- not the place of a form that turned out too complicated
+			page.lines[#page.lines + 1] = line
 		end
-		writer.lines[MAX_LINES + 1] = {t = "text", s = TOO_LONG}
 	end
 	return page
 end

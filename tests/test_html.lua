@@ -50,6 +50,69 @@ for _, tag in ipairs({"<b>", "<div>", "<", "<a href=x>", "&", "<!--", "<p ", "<p
 end
 assert(#html.parse(("<p>x"):rep(30000), "http://h/").lines == 20001)
 
+-- Links, pictures, frames and forms
+local B = "http://h/a/b.html"
+local function links(source, address, final)
+	local out = {}
+	for _, line in ipairs(html.parse(source, address or B, final).lines) do
+		for _, link in ipairs(line.t == "link" and {line} or line.spans or {}) do
+			if link.url then
+				out[#out + 1] = link.s .. ">" .. link.url .. ">" .. tostring(link.icon)
+			end
+		end
+	end
+	return table.concat(out, "|")
+end
+same(links('<p>See <a href="x">my <b>page</b></a> now'), "my page>http://h/a/x>web")      -- base: http://h/a/b.html
+same(html.parse('<p><a href="x">only</a>', B).lines[1].t, "link")
+same(html.parse('<pre>1 <a href="x">x</a>\n2</pre>', B).lines[1].t, "pre")
+same(links('<a href="#top">t</a><a href="javascript:x">j</a><a name="n">n</a>'), "")
+same(links('<a href="x"></a>'), "")
+same(links('<a href="a.png">p</a> <a href="a.txt">t</a> <a href="a.zip">z</a> <a href="gemini://g/">g</a>'),
+	"p>http://h/a/a.png>image|t>http://h/a/a.txt>text|z>http://h/a/a.zip>binary|g>gemini://g/>capsule")
+-- Pictures
+same(links('<img src="cat.gif" alt="A cat"><img src="dog.gif"><img src="dot.gif" width=1 height=1>'),
+	"A cat>http://h/a/cat.gif>image|dog.gif>http://h/a/dog.gif>image")
+same(links('<a href="x"><img src="cat.gif" alt="A cat"></a>'), "A cat>http://h/a/x>web")
+-- Frames and image maps
+same(links('<frameset><frame src="menu.html" name="Menu"><frame src="main.html"></frameset>'),
+	"Menu>http://h/a/menu.html>web|main.html>http://h/a/main.html>web")
+same(links('<map><area href="n.html" alt="North"></map>'), "North>http://h/a/n.html>web")
+-- Where relative links start
+same(links('<base href="/z/"><a href="x">x</a>'), "x>http://h/z/x>web")
+same(links('<a href="x">x</a>', "http://h/~me"), "x>http://h/~me/x>web")
+same(links('<a href="x">x</a>', "http://h/~me", true), "x>http://h/x>web")
+same(links('<link rel=canonical href="http://h/c/"><a href="x">x</a>', "http://h/q"), "x>http://h/c/x>web")
+same(links('<link rel=canonical href="http://evil/"><a href="x">x</a>', "http://h/q/"), "x>http://h/q/x>web")
+-- Search forms
+local form = html.parse([[<form action="/s"><input type=hidden name=l value=en><input name=q placeholder="Words">
+	<input type=submit></form>]], B).lines[1]
+assert(form.t == "link" and form.icon == "search" and form.url == "http://h/s" and form.ask.field == "q")
+assert(form.ask.hidden[1][1] == "l" and form.ask.hidden[1][2] == "en" and form.ask.prompt == "Words")
+for _, other in ipairs({'<form method=post><input name=q></form>', '<form><input name=a><input name=b></form>',
+	'<form><input type=password name=p></form>', '<form><input name=q><textarea name=t></textarea></form>',
+	'<form><input name=q><select name=s></select></form>'}) do
+	same(links(other), "")
+end
+-- Refresh
+local r = html.parse([[<meta http-equiv="Refresh" content="0; URL='/n'">]], B).refresh
+assert(r.url == "http://h/n" and r.delay == 0)
+assert(html.parse('<meta http-equiv=refresh content=30>', B).refresh == nil)
+
+-- More that old pages do
+same(links('<a href="x">a<p>b</a> c'), "a>http://h/a/x>web|b>http://h/a/x>web")
+same(links('<a href="x">a <a href="y">b</a>'), "a >http://h/a/x>web|b>http://h/a/y>web")
+same(links('<a href="?a=1&amp;b=2&copy=3">x</a>'), "x>http://h/a/b.html?a=1&b=2&copy=3>web")
+same(links('<a href="b.html#top">x</a>'), "")
+same(links('<a href="gopher://g/0/x">t</a> <a href="gopher://g/7/s">s</a> <a href="nex://n/">n</a> <a href="telnet://t">u</a>'),
+	"t>gopher://g/0/x>text|s>gopher://g/7/s>search|n>nex://n/>menu|u>telnet://t>telnet")
+same(links('<a href="x" hidden>x</a><img hidden src="a.gif"><img src="data:image/gif;base64,x">'), "")
+same(links('<form><input name=q><p><a href="x">x</a></form>'), "Search h>http://h/a/b.html>search|x>http://h/a/x>web")
+same(links('<form action=x><input name=q>'), "Search h>http://h/a/x>search")
+same(links('<form action="gopher://g/7/x"><input name=q></form><form action="https://w/"><input name=q></form>'),
+	"Search w>https://w/>search")
+same(html.parse('<h2><a href="x">a</a> b</h2>', B).lines[1].t, "h2")
+
 -- Hidden elements leave the styles around them alone, and a page that hides
 -- itself until its script has run is shown.
 local bold = html.parse("<b>a <b hidden>x</b> b</b> c", "http://h/").lines[1].spans
