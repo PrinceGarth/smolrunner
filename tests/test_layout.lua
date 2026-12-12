@@ -39,6 +39,7 @@ assert(name_of("here", "mailto:me@h.org") == "here (me@h.org)")
 assert(name_of("Here and there", "http://h/a") == "Here and there")
 assert(name_of("here", "http://h/a.html", "a.html (picture: b.gif)") == "a.html (picture: b.gif)")
 assert(#name_of("here", "http://h/" .. ("a"):rep(300)) < 60)
+assert(layout.hint("gopher://h/1/docs/") == "docs" and layout.hint("http://h.org/") == "h.org")
 
 -- Long pages are split without losing or repeating anything.
 local long = {url = "gopher://h/", lines = {}}

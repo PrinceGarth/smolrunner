@@ -45,15 +45,21 @@ local function is_vague(name)
 	return VAGUE[squeeze(name:lower():gsub("[^%w\128-\255]+", " "))]
 end
 
+-- The last part of an address, or nil if that is too long to say anything.
+function layout.hint(url)
+	local path = url:gsub("[?#].*", ""):gsub("^%a[%w+.-]*:/*", ""):gsub("/+$", "")
+	local last = (path:match("^.*/(.*)$") or path):gsub("%%20", " ")
+	return #last > 0 and #last <= 40 and last or nil
+end
+
 -- The name of a thing, with a hint at where it leads if it needs one.
 local function thing_name(link)
 	local name = squeeze(link.s)
 	if not is_vague(name) then
 		return name
 	end
-	local path = link.url:gsub("[?#].*", ""):gsub("^%a[%w+.-]*:/*", ""):gsub("/+$", "")
-	local last = (path:match("^.*/(.*)$") or path):gsub("%%20", " ")
-	return #last > 0 and #last <= 40 and ("%s (%s)"):format(name, last) or name
+	local hint = layout.hint(link.url)
+	return hint and ("%s (%s)"):format(name, hint) or name
 end
 
 -- Splits a page into a banner (text before the first link) and exhibits.

@@ -265,18 +265,21 @@ def logo():
     return out.resize((256, 256), Image.LANCZOS)
 
 
+SYMBOLS = {ord(c) for c in "ȘșȚțƠơƯư–—‘’‚“”„†‡•…‰′″‹›€№™←↑→↓↔↕−√∞≈≠≤≥■□▪▫▲►▼◄◊○●☺☻☼♀♂♠♣♥♦♪♫♯"}
+
+
 def wanted(code):
-    if not 0x21 <= code <= 0x2122 or unicodedata.category(chr(code))[0] in "CZM":
+    if not 0x21 <= code or unicodedata.category(chr(code))[0] in "CZM":
         return False
     return (code <= 0x17F or 0x386 <= code <= 0x3CE or 0x400 <= code <= 0x45F
-            or code in (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122))
+            or 0x1EA0 <= code <= 0x1EF9 or code in SYMBOLS)
 
 
 def glyphs(font_path):
     font = ImageFont.truetype(font_path, 19)
     ascent, descent = font.getmetrics()
     top = (GLYPH_H - ascent - descent) // 2
-    for code in filter(wanted, range(0x2123)):
+    for code in filter(wanted, range(0x2700)):
         img = Image.new("L", (GLYPH_W, GLYPH_H))
         ImageDraw.Draw(img).text((0, top), chr(code), 255, font)
         white = Image.new("L", img.size, 255)

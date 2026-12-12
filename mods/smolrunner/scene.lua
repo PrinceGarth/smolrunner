@@ -205,13 +205,18 @@ local function site_color(place, strength)
 	return layout.hex(layout.site_color(scene.hue(place.page.url), strength))
 end
 
+-- Some scripts have no pictures for their characters. The address often says something, too.
+local function readable(text, url)
+	return label.can_show(text) and text or layout.hint(url) or ""
+end
+
 -- What stands on the pedestal of exhibit number i, and its label.
 local function spawn_exhibit(place, i)
 	local exhibit, at, site = place.exhibits[i], place.places[i], site_color(place)
 	local base = vector.offset(place.plot.center, at.x, (at.ring - 1) * layout.TIER - 0.5, at.z)
 	local yaw, first = -at.angle, #place.objects + 1
 	if exhibit.icon == "info" then
-		local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, exhibit.name, 4.8,
+		local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, label.can_show(exhibit.name) and exhibit.name or "Text", 4.8,
 			{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6", border = site_color(place, 0.5)})
 		if sign then
 			sign:set_properties({infotext = "Read this text"})
@@ -226,7 +231,7 @@ local function spawn_exhibit(place, i)
 				exhibit.name .. "\n" .. exhibit.url)
 		end
 		add_label(place, "label", vector.offset(base, 0, height, 0), yaw,
-			exhibit.number .. ". " .. exhibit.name, 4.8,
+			exhibit.number .. ". " .. readable(exhibit.name, exhibit.url), 4.8,
 			{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon],
 			border = not LABEL_COLORS[exhibit.icon] and site or nil})
 	end
@@ -293,7 +298,7 @@ local function spawn_objects(place)
 	local top = vector.offset(center, 0, KIOSK_HEIGHT - 0.5, 0)
 	add_thing(place, vector.offset(top, 0, 1.1, 0), 0, "back", {action = "back"},
 		"Go back to where you came from")
-	add_label(place, "label", vector.offset(top, 0, 2.1, 0), 0, place.page.title or "", 4.8,
+	add_label(place, "label", vector.offset(top, 0, 2.1, 0), 0, readable(place.page.title or "", place.page.url), 4.8,
 		{columns = 22, lines = 3, grow_up = true, border = site})
 	for i in ipairs(place.exhibits) do
 		spawn_exhibit(place, i)

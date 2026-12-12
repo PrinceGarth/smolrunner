@@ -11,6 +11,20 @@ for _, file in ipairs(core.get_dir_list(core.get_modpath("smolrunner") .. "/text
 	end
 end
 
+-- Characters that stand in for others, which have no picture.
+local INSTEAD = {}
+for char, others in pairs({
+	["-"] = {0x2010, 0x2011, 0x2012, 0x2015}, ["*"] = {0x2605, 0x2606, 0x2726, 0x2727, 0x2729, 0x272a, 0x2730, 0x2731},
+	["~"] = {0x2dc, 0x223c}, ["\""] = {0x201f, 0x2033}, ["'"] = {0x201b, 0x2bb, 0x2bc, 0x2032},
+	[0x2665] = {0x2661, 0x2763, 0x2764}, [0x221a] = {0x2713, 0x2714}, [0x2022] = {0x2219, 0x2023, 0x2043},
+	[0x2192] = {0x21d2, 0x2794, 0x2799, 0x279c, 0x279e, 0x27a1, 0x27a4, 0x27f6}, [0x2190] = {0x21d0, 0x2b05, 0x27f5},
+	[0x25ba] = {0x25b6, 0x25b8, 0x25b9}, [0x25c4] = {0x25c0, 0x25c2}, [0x25bc] = {0x25be, 0x25bd}, [0x25b2] = {0x25b4, 0x25b3},
+}) do
+	for _, other in ipairs(others) do
+		INSTEAD[other] = type(char) == "string" and char:byte() or char
+	end
+end
+
 local function codepoints(s)
 	local out = {}
 	for char in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -22,12 +36,23 @@ local function codepoints(s)
 		for i = 2, #char do
 			code = code * 64 + char:byte(i) - 128
 		end
+		code = available[code] and code or INSTEAD[code] or code
 		-- Characters without a picture (emoji and the like) are left out.
 		if code == 32 or available[code] then
 			out[#out + 1] = code
 		end
 	end
 	return out
+end
+
+-- Is there anything to see of this text?
+function label.can_show(text)
+	for _, code in ipairs(codepoints(text)) do
+		if code ~= 32 then
+			return true
+		end
+	end
+	return false
 end
 
 -- Word wrap to lists of code points; the last line ends in "…" if cut.
