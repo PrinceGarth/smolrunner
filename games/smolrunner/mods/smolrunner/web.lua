@@ -1,0 +1,153 @@
+-- Makes pages of web addresses. The helper fetches them if there is one:
+--   ask_helper(path, address, callback(answer))
+-- Otherwise Luanti does, which tells us less: no content type, and no final
+-- address after a redirect. The HTTP table must not leak to other mods.
+local http, ask_helper = ...
+
+local urls, html = smolrunner.url, smolrunner.html
+local web = {}
+
+local MAX_BYTES = 4 * 1024 * 1024
+local MAX_REFRESHES = 5
+local MAX_REFRESH_DELAY = 5  -- seconds; slower ones are meant to be read first
+local TIMEOUT = 30
+
+local function error_page(address, message)
+	return {kind = "error", url = address, message = message}
+end
+
+local function name_of(address)
+	return address:gsub("[?#].*", ""):match("([^/]+)/*$") or address
+end
+
+-- What files start with that cannot be shown as text.
+local MAGIC = {"\137PNG", "\255\216\255", "GIF8", "%PDF", "PK\3\4", "\31\139", "RIFF", "OggS", "ID3", "fLaC",
+	"Rar!", "7z\188\175", "BZh", "\2537zXZ"}
+
+-- Tags that give a page away even if it starts with text.
+local TAGS = {"html", "head", "title", "meta", "body", "center", "table", "font", "div", "p", "br", "hr", "h1", "h2", "a"}
+
+-- Guesses what a server sent: "html", "text" or "other".
+function web.sniff(data, address)
+	for _, magic in ipairs(MAGIC) do
+		if data:sub(1, #magic) == magic then
+			return "other"
+		end
+	end
+	local start = data:sub(1, 4096)
+	if start:find("%z") then
+		return "other"
+	end
+	start = start:lower()
+	if start:find("^\239?\187?\191?%s*<[!?%a]") then
+		return "html"
+	elseif (address or ""):lower():find("%.txt$") then
+		return "text"  -- may well be about HTML
+	end
+	for _, tag in ipairs(TAGS) do
+		if start:find("<" .. tag .. "[%s>]") then
+			return "html"
+		end
+	end
+	return "text"
+end
+
+-- Reading a big page takes a while, so it happens in another thread. The
+-- function runs without its surroundings; init.lua loads html.lua there.
+local function read_lines(source, kind, address, final, decode, callback)
+	core.handle_async(function(text, as, from, is_final, needs_decoding)
+		if needs_decoding then
+			text = smolrunner.html.decode(text)
+		end
+		if as == "html" then
+			return smolrunner.html.parse(text, from, is_final)
+		end
+		return {lines = smolrunner.html.plain(text)}
+	end, callback, source, kind, address, final, decode)
+end
+
+local function finish(page, result, empty_message)
+	for _, line in ipairs(result.lines) do
+		if line.s:find("%S") then
+			page.lines = result.lines
+			page.title = result.title or page.title or name_of(page.url)
+			page.up = page.up or urls.parent(page.url)
+			return page
+		end
+	end
+	return error_page(page.url, empty_message)
+end
+
+local NOTHING_READABLE = "There is no readable text on this page. It may need JavaScript. "
+	.. "You can open it in your web browser."
+
+-- Completes a page whose HTML is still in page.source. final tells whether
+-- page.url is where it really came from, after redirects.
+function web.render(page, final, callback)
+	local source = page.source
+	page.source, page.format = nil, "html"
+	read_lines(source, "html", page.url, final, false, function(result)
+		callback(finish(page, result, NOTHING_READABLE))
+	end)
+end
+
+-- callback gets {url, type, text} or {url, data}, or a finished page.
+local function fetch(address, callback)
+	if ask_helper then
+		return ask_helper("/web?url=" .. core.urlencode(address), address, callback)
+	end
+	http.fetch({url = address, timeout = TIMEOUT}, function(result)
+		if result.timeout then
+			callback(error_page(address, "The server took too long to answer."))
+		elseif not result.succeeded then
+			callback(error_page(address, "Connection failed: " .. (result.error or "the server could not be reached")))
+		elseif result.code >= 400 then
+			callback(error_page(address, ("The server answered with error %d."):format(result.code)))
+		elseif #result.data > MAX_BYTES then
+			callback(error_page(address, "The page is larger than 4 MB."))
+		else
+			callback({url = address, data = result.data})
+		end
+	end)
+end
+
+local function open(address, refreshes, callback)
+	fetch(address, function(answer)
+		if answer.kind then
+			return callback(answer)
+		end
+		local kind = answer.type == "text/html" and "html" or answer.type and "text" or web.sniff(answer.data, answer.url)
+		if kind == "other" then
+			return callback({kind = "external", url = answer.url, title = name_of(answer.url)})
+		end
+		local final = answer.text ~= nil
+		local page = {kind = "page", format = kind, url = answer.url}
+		read_lines(answer.text or answer.data, kind, answer.url, final, not final, function(result)
+			local target = result.refresh and result.refresh.delay <= MAX_REFRESH_DELAY and result.refresh.url
+			if not target or target == answer.url or target == address then
+				return callback(finish(page, result, kind == "html" and NOTHING_READABLE or "This page is empty."))
+			elseif not target:find("^https?://") then
+				page.lines = {{t = "link", s = target, url = target}}
+				page.title = result.title or "This page has moved"
+				return callback(page)
+			elseif refreshes == MAX_REFRESHES then
+				return callback(error_page(address, "The page forwards too many times."))
+			end
+			open(target, refreshes + 1, callback)
+		end)
+	end)
+end
+
+-- callback gets a page of kind page, image, external or error.
+function web.open(address, callback)
+	-- Without the helper, nothing keeps players away from the network that
+	-- the server is in.
+	if not ask_helper and not core.is_singleplayer()
+			and not core.settings:get_bool("smolrunner_web_without_helper", false) then
+		return callback(error_page(address, "Web pages are turned off on this server. Its owner can run it with the "
+			.. "smolrunner helper, or turn on the setting smolrunner_web_without_helper."))
+	end
+	open(address, 0, callback)
+end
+
+return web
