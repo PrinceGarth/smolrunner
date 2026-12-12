@@ -36,12 +36,9 @@ local function shorten(s, max)
 end
 
 local function set_sky(player, url)
-	local hue = scene.hue(url) / 32 * 6
-	local function channel(shift)
-		local h = (hue + shift) % 6
-		return math.max(0, math.min(1, math.abs(h - 3) - 1))
-	end
-	local color = {r = 18 + 34 * channel(0), g = 18 + 34 * channel(4), b = 30 + 34 * channel(2)}
+	-- Almost black, with a hint of the site's colour.
+	local r, g, b = layout.site_color(scene.hue(url), 0.07)
+	local color = {r = r + 3, g = g + 3, b = b + 8}
 	player:set_sky({type = "plain", base_color = color, clouds = false})
 	player:set_sun({visible = false, sunrise_visible = false})
 	player:set_moon({visible = false})

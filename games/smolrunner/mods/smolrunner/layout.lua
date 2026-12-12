@@ -149,4 +149,24 @@ function layout.ring_at(r)
 	return math.max(1, math.floor((r - layout.FIRST_RADIUS + 4) / layout.RING_STEP) + 1)
 end
 
+-- The 32 neon colours of the sites, 0 to 255 per channel. strength dims them.
+function layout.site_color(index, strength)
+	local hue = index % 32 / 32 * 6
+	local function channel(shift)
+		return 0.08 + 0.92 * math.max(0, math.min(1, math.abs((hue + shift) % 6 - 3) - 1))
+	end
+	local r, g, b = channel(0), channel(4), channel(2)
+	-- Blue and red look much darker than green, so they get some white.
+	local light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+	local white = math.max(0, (0.44 - light) / (1 - light))
+	local function out(c)
+		return math.floor((c + (1 - c) * white) * 255 * (strength or 1) + 0.5)
+	end
+	return out(r), out(g), out(b)
+end
+
+function layout.hex(r, g, b)
+	return ("#%02x%02x%02x"):format(r, g, b)
+end
+
 return layout

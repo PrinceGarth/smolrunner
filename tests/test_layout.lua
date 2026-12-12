@@ -99,3 +99,17 @@ for n = 1, layout.MAX_EXHIBITS + 1 do
 	end
 end
 print("spiral edge: ok")
+
+-- Site colours have to glow on black: bright, strong and all different.
+local seen = {}
+for i = 0, 31 do
+	local r, g, b = layout.site_color(i)
+	local light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+	assert(light >= 105, ("site color %d is too dark: %.0f"):format(i, light))
+	assert(math.max(r, g, b) - math.min(r, g, b) >= 100, ("site color %d is too pale"):format(i))
+	local hex = layout.hex(r, g, b)
+	assert(hex:match("^#%x%x%x%x%x%x$") and not seen[hex], "site colors must differ")
+	seen[hex] = true
+end
+assert(layout.hex(layout.site_color(3, 0)) == "#000000" and layout.hex(layout.site_color(3, 1)) == layout.hex(layout.site_color(3)))
+print("site colors: ok")

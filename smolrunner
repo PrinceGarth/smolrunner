@@ -123,8 +123,10 @@ def engine_command(data, override):
              f"(flatpak install flathub {FLATPAK_ID}), or pass --engine.")
 
 
-# Starting values that make distant labels readable; players can change them.
-FIRST_RUN = ["mip_map = true", "anisotropic_filter = true", "antialiasing = fsaa", "fsaa = 4"]
+# Starting values that keep distant labels readable and make the neon glow;
+# players can change them.
+FIRST_RUN = ["mip_map = true", "anisotropic_filter = true", "antialiasing = fsaa", "fsaa = 4",
+             "enable_post_processing = true", "enable_bloom = true"]
 
 
 def update_config(path, values):

@@ -79,7 +79,17 @@ function label.wrap(text, width, max_lines)
 	return lines
 end
 
--- Returns texture, width / height ratio.
+-- A colour between two others, all as "#rrggbb".
+local function mix(a, b, share)
+	local out = {}
+	for i = 2, 6, 2 do
+		local from, to = tonumber(a:sub(i, i + 1), 16), tonumber(b:sub(i, i + 1), 16)
+		out[#out + 1] = ("%02x"):format(math.floor(from + (to - from) * share + 0.5))
+	end
+	return "#" .. table.concat(out)
+end
+
+-- Returns texture, width / height ratio. The frame glows inwards.
 function label.texture(text, opts)
 	local columns = opts.columns or 20
 	local lines = label.wrap(text, columns, opts.lines or 3)
@@ -95,10 +105,16 @@ function label.texture(text, opts)
 			end
 		end
 	end
-	local color = opts.color or "#ffffff"
-	return ("[fill:%dx%d:%s^[fill:%dx%d:2,2:%s^(%s^[multiply:%s)"):format(
-		w, h, opts.border or color, w - 4, h - 4, opts.background or "#0b1226",
-		table.concat(parts, ":"), color), w / h
+	local color, background = opts.color or "#ffffff", opts.background or "#05070f"
+	local border = opts.border or color
+	local fills = {("[fill:%dx%d:%s"):format(w, h, border)}
+	for inset, share in ipairs({0, 0.6, 0.78, 0.9, 1}) do
+		if share > 0 then
+			fills[#fills + 1] = ("[fill:%dx%d:%d,%d:%s"):format(w - 2 * inset, h - 2 * inset, inset, inset,
+				mix(border, background, share))
+		end
+	end
+	return ("%s^(%s^[multiply:%s)"):format(table.concat(fills, "^"), table.concat(parts, ":"), color), w / h
 end
 
 return label

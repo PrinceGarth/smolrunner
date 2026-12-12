@@ -4,7 +4,6 @@
 Usage: make_textures.py path/to/Cousine-Bold.ttf
 Cousine (Apache License 2.0) ships with Luanti in share/luanti/fonts.
 """
-import colorsys
 import sys
 import unicodedata
 from pathlib import Path
@@ -194,24 +193,24 @@ def main():
         draw(ImageDraw.Draw(img))
         img.save(OUT / f"smolrunner_icon_{name}.png")
 
-    # 32 site colours, repeated to fill the 256 entries of a node palette.
-    pal = Image.new("RGB", (16, 16))
-    for i in range(256):
-        r, g, b = colorsys.hls_to_rgb((i % 32) / 32, 0.62, 0.55)
-        pal.putpixel((i % 16, i // 16), (round(r * 255), round(g * 255), round(b * 255)))
-    pal.save(OUT / "smolrunner_palette.png")
+    # Building blocks: black with light that the game tints in the site's colour.
+    def tile(name, size, light):
+        img = Image.new("L", (size, size))
+        img.putdata([round(min(1, light(x, y)) * 255) for y in range(size) for x in range(size)])
+        img.save(OUT / f"smolrunner_{name}.png", optimize=True)
 
-    def tile(name, base, edge, inner=None):
-        img = Image.new("L", (16, 16), base)
-        d = ImageDraw.Draw(img)
-        d.rectangle((0, 0, 15, 15), outline=edge)
-        if inner:
-            d.rectangle((3, 3, 12, 12), outline=inner)
-        img.save(OUT / f"smolrunner_{name}.png")
-    tile("floor", 52, 78)
-    tile("wall", 84, 60)
-    tile("trim", 185, 215)
-    tile("pedestal", 150, 200, 110)
+    def glow(distance, reach):
+        return max(0, 1 - distance / reach) ** 2
+
+    def rim(x, y, size):
+        """Pixels to the nearest edge of the picture."""
+        return min(x, y, size - 1 - x, size - 1 - y)
+
+    tile("floor", 64, lambda x, y: 0.045 + (0.62 if rim(x, y, 64) == 0 else 0.22 * glow(rim(x, y, 64), 9)))
+    tile("wall", 32, lambda x, y: 0.05 + (0.16 if x in (0, 31) else 0) + 0.1 * (y % 8 == 0))
+    tile("trim", 32, lambda x, y: 0.86 + 0.14 * (rim(x, y, 32) > 4))
+    tile("trim_side", 32, lambda x, y: 1 if y < 5 else 0.05 + 0.55 * glow(y - 5, 20))
+    tile("pedestal", 32, lambda x, y: 1 if rim(x, y, 32) < 2 else 0.05 + 0.4 * glow(rim(x, y, 32) - 2, 9))
 
     g = Image.new("RGBA", (32, 48))
     d = ImageDraw.Draw(g)

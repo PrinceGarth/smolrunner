@@ -23,6 +23,9 @@ not touched: world, bookmarks and settings live in `~/.local/share/smolrunner`.
 If you used it when it was still called gophervr, your bookmarks and settings are
 copied from `~/.local/share/gophervr` on the first start.
 
+Every site has its own neon colour. The glow around it is Luanti's bloom effect;
+if the game runs slowly, turn bloom off in Luanti's graphics settings.
+
 ## Controls
 
 | Input | What it does |

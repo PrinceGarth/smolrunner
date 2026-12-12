@@ -130,6 +130,7 @@ end
 local function spawn_objects(place)
 	clear_objects(place)
 	local center = place.plot.center
+	local site = layout.hex(layout.site_color(scene.hue(place.page.url)))
 	for i, control in ipairs(CONTROLS) do
 		local angle = (i - (#CONTROLS + 1) / 2) * CONTROL_SPACING / CONTROL_DISTANCE
 		local pos = center + scene.ENTRANCE
@@ -140,22 +141,22 @@ local function spawn_objects(place)
 			object:set_properties({visual_size = {x = 0.45, y = 0.45}, selectionbox = {-0.5, -0.7, -0.5, 0.5, 0.4, 0.5}})
 		end
 		add_label(place, "label", vector.offset(pos, 0, 0.05, 0), -angle, control[2], 1.15,
-			{columns = 9, lines = 1, grow_up = true})
+			{columns = 9, lines = 1, grow_up = true, border = site})
 	end
 	-- The kiosk in the middle takes everybody back to where they came from.
 	local top = vector.offset(center, 0, KIOSK_HEIGHT - 0.5, 0)
 	add_thing(place, vector.offset(top, 0, 1.1, 0), 0, "back", {action = "back"},
 		"Go back to where you came from")
 	add_label(place, "label", vector.offset(top, 0, 2.1, 0), 0, place.page.title or "", 4.8,
-		{columns = 22, lines = 3, grow_up = true, color = "#ffd878"})
+		{columns = 22, lines = 3, grow_up = true, border = site})
 	for i, exhibit in ipairs(place.exhibits) do
 		local at = place.places[i]
 		local base = vector.offset(center, at.x, (at.ring - 1) * layout.TIER - 0.5, at.z)
 		local yaw = -at.angle
 		if exhibit.icon == "info" then
 			local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, exhibit.name, 4.8,
-				{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6", border = "#4a5a7c",
-				background = "#141c30"})
+				{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6",
+				border = layout.hex(layout.site_color(scene.hue(place.page.url), 0.5))})
 			if sign then
 				sign:set_properties({infotext = "Read this text"})
 				sign:get_luaentity().exhibit = {action = "read", line = exhibit.line}
@@ -165,7 +166,8 @@ local function spawn_objects(place)
 				exhibit.name .. "\n" .. exhibit.url)
 			add_label(place, "label", vector.offset(base, 0, 3.1, 0), yaw,
 				exhibit.number .. ". " .. exhibit.name, 4.8,
-				{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon]})
+				{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon],
+				border = not LABEL_COLORS[exhibit.icon] and site or nil})
 		end
 	end
 end

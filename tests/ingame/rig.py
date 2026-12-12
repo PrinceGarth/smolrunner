@@ -179,12 +179,12 @@ class Rig:
 
 
 class Client:
-    def __init__(self, rig, name):
+    def __init__(self, rig, name, settings=""):
         self.rig, self.name, self.dir = rig, name, rig.dir / name
         self.dir.mkdir()
         conf = self.dir / "luanti.conf"
         conf.write_text("screen_w = 640\nscreen_h = 360\nenable_sound = false\nfps_max = 20\nfps_max_unfocused = 20\n"
-                        "pause_on_lost_focus = false\nviewing_range = 100\n")
+                        "pause_on_lost_focus = false\nviewing_range = 100\n" + settings)
         gl = rig.gl
         self.process = rig.start(
             [str(rig.engine), "--config", str(conf), "--go", "--address", "127.0.0.1", "--port", str(rig.port),
@@ -245,6 +245,14 @@ class Client:
         tmp = self.dir / "events.tmp"
         tmp.write_text("\n".join(events) + "\n")
         tmp.rename(self.dir / "events")
+
+    def screenshot(self, path):
+        folder = self.rig.dir / "user/screenshots"
+        old = set(folder.glob("*.png"))
+        self.send("k 69 1073741893")  # F12
+        self.rig.wait_for(lambda: set(folder.glob("*.png")) - old, 20, "a screenshot")
+        time.sleep(1)
+        (set(folder.glob("*.png")) - old).pop().rename(path)
 
     def expect_window(self, text):
         self.rig.wait_for(lambda: self.rig.lua(
