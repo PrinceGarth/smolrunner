@@ -27,6 +27,20 @@ local MAGIC = {"\137PNG", "\255\216\255", "GIF8", "%PDF", "PK\3\4", "\31\139", "
 -- Tags that give a page away even if it starts with text.
 local TAGS = {"html", "head", "title", "meta", "body", "center", "table", "font", "div", "p", "br", "hr", "h1", "h2", "a"}
 
+-- Endings of files that cannot be shown without the helper. Luanti loads
+-- whatever it fetches into memory, however large, so these are left alone.
+local DOWNLOADS = {}
+for name in ([[png jpg jpeg gif webp bmp ico tif tiff svg ogg oga mp3 wav flac opus mid midi m4a aac wma mp4 m4v mkv
+	webm avi mov mpg mpeg ogv wmv flv zip gz tgz bz2 xz zst tar 7z rar iso img dmg exe msi apk deb rpm jar bin pdf
+	epub mobi djvu doc docx xls xlsx ppt pptx odt ods odp swf torrent ttf otf woff woff2]]):gmatch("%S+") do
+	DOWNLOADS[name] = true
+end
+
+local function is_download(address)
+	local ending = address:gsub("#.*", ""):match("^%a+://[^/?]+/.*%.(%w+)$")
+	return ending and not address:find("?", 1, true) and DOWNLOADS[ending:lower()]
+end
+
 -- Guesses what a server sent: "html", "text" or "other".
 function web.sniff(data, address)
 	for _, magic in ipairs(MAGIC) do
@@ -106,6 +120,9 @@ end
 local function fetch(address, callback)
 	if ask_helper then
 		return ask_helper("/web?url=" .. core.urlencode(address), address, callback)
+	end
+	if is_download(address) then
+		return callback({kind = "external", url = address, title = name_of(address)})
 	end
 	http.fetch({url = address, timeout = TIMEOUT, quiet = true}, function(result)
 		if result.timeout then

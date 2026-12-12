@@ -67,6 +67,17 @@ same(open("http://h/b/").title, "b")
 site["http://h/a.gif"] = {200, "GIF89a"}
 page = open("http://h/a.gif")
 assert(page.kind == "external" and page.url == "http://h/a.gif" and page.title == "a.gif")
+-- Luanti would load a file of any size into memory, so known downloads are not even tried.
+requested = {}
+for _, name in ipairs({"film.MP4", "disc.iso", "a/song.mp3", "a.zip", "photo.jpg"}) do
+	page = open("http://h/" .. name)
+	assert(page.kind == "external" and page.url == "http://h/" .. name and page.title == name:match("[^/]+$"), name)
+end
+same(#requested, 0)
+for _, address in ipairs({"http://h.zip/", "http://h/get.exe?page=1"}) do
+	site[address] = {200, "<p>x"}
+	same(open(address).kind, "page")
+end
 site["http://h/gone"] = {404, "<p>no"}
 assert(open("http://h/gone").kind == "error" and open("http://h/gone").message:find("404"))
 site["http://h/big"] = {200, ("x"):rep(4 * 1024 * 1024 + 1)}

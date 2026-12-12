@@ -36,9 +36,9 @@ local function command(name, params, description, func)
 	end})
 end
 
-command("go", "<address>", "Open a Gopher or Gemini address", function(player, param)
+command("go", "<address>", "Open an address", function(player, param)
 	if param == "" then
-		return false, "Usage: /go <address>, for example /go gopher.floodgap.com"
+		return false, "Usage: /go <address>, for example /go https://wiby.me"
 	end
 	nav.open(player, param)
 	return true

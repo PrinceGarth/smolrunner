@@ -33,6 +33,7 @@ class Release(unittest.TestCase):
             self.assertEqual((meta["type"], meta["name"], meta["licenses"], meta["ai_disclosure"]),
                              ("GAME", "smolrunner", ["MIT", "Apache-2.0"], "GENERATED"))
             self.assertIn("secure.http_mods", meta["long_description"])
+            self.assertNotIn("repo", meta, "ContentDB does not take it from here")
             self.assertIn("min_minetest_version = 5.12", zipped.read("game.conf").decode())
         for name in ("LICENSE", "LICENSE-Apache-2.0.txt"):
             self.assertEqual((ROOT / name).read_text(), (GAME / name).read_text())

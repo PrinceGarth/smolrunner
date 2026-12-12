@@ -63,10 +63,11 @@ def sandbox_command(state):
             command += ["--symlink", os.readlink(path), str(path)]
         elif path.exists():
             command += ["--ro-bind", str(path), str(path)]
-    # Name lookup, TLS settings and certificates, and library loading. Links are resolved because
-    # their targets (such as /run/systemd) do not exist in the sandbox.
+    # Name lookup, TLS settings and certificates (openSUSE has them in /var), and library
+    # loading. Links are resolved because their targets (such as /run/systemd) do not
+    # exist in the sandbox.
     for name in ("resolv.conf", "hosts", "nsswitch.conf", "gai.conf", "ssl", "pki/tls", "pki/ca-trust",
-                 "ca-certificates", "crypto-policies", "ld.so.cache", "ld.so.preload"):
+                 "ca-certificates", "/var/lib/ca-certificates", "crypto-policies", "ld.so.cache", "ld.so.preload"):
         path = Path("/etc", name)
         if path.exists():
             command += ["--ro-bind", str(path.resolve()), str(path)]
@@ -135,7 +136,7 @@ def update_config(path, values):
 
 def main():
     default_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "smolrunner"
-    ap = argparse.ArgumentParser(description="Walk the small net in 3D: Gopher, Gemini and Nex in Luanti.")
+    ap = argparse.ArgumentParser(description="Walk the small net in 3D: small websites, Gopher, Gemini and Nex in Luanti.")
     ap.add_argument("--server", action="store_true",
                     help="run a server that others can join instead of opening a window")
     ap.add_argument("--port", type=int, default=30000, help="port of the server (default: %(default)s)")

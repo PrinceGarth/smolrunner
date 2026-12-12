@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "helper"))
-from smolhelper import images, parse, urls  # noqa: E402
+from smolhelper import images, parse, urls, web  # noqa: E402
 from smolhelper.fetch import Fetcher  # noqa: E402
 from smolhelper.server import HelperServer  # noqa: E402
 
@@ -303,13 +303,35 @@ class Web(unittest.TestCase):
         base = self.serve({"/": (301, {"Location": "gemini://h/x"}, b"")})
         page, _ = Fetcher().web(base + "/")
         self.assertEqual((page["kind"], page["lines"][0]["url"], page["lines"][0]["icon"]), ("page", "gemini://h/x", "capsule"))
+        self.assertEqual(page["url"], base + "/", "with the new address, the game would take the link for this page")
 
     def test_address(self):
         base = self.serve({"/a%20b%C3%A9?q=x%20y+z": (200, {"Content-Type": "text/plain"}, b"ok")})
         page, _ = Fetcher().web(base + "/a b\u00e9?q=x y+z#part")
         self.assertEqual((page.get("text"), page["url"]), ("ok", base + "/a%20b%C3%A9?q=x%20y+z"))
+        self.assertEqual(self.seen[0][1]["Host"], base[7:])
         self.assertEqual(Fetcher().web("http://127.0.0.1:x/")[0]["kind"], "error")
         self.assertEqual(Fetcher().web("http:///")[0]["kind"], "error")
+
+    def test_host_names(self):
+        for url in ("http://b%C3%BCcher.de/", "http://b\u00fccher.de/"):
+            self.assertEqual(web.split(url)[0], "http://xn--bcher-kva.de/")
+        for url in ("http://a%2Fb/", "http://a%0D%0Ab/", "http://a%40b/", "http://a%20b/", "http://%FF/"):
+            with self.assertRaises(urls.BadURL):
+                web.split(url)
+
+    def test_standard_port_is_not_sent(self):
+        """Some servers do not know themselves as example.org:443."""
+        ours, theirs = socket.socketpair()
+        self.addCleanup(theirs.close)
+        theirs.sendall(b"HTTP/1.0 200 OK\r\n\r\nok")
+        theirs.shutdown(socket.SHUT_WR)
+        fetcher = unittest.mock.Mock()
+        fetcher.connect.return_value = ours
+        fetcher.web_tls.wrap_socket.side_effect = lambda sock, **_: unittest.mock.Mock(
+            wraps=sock, makefile=sock.makefile, sendall=sock.sendall, do_handshake=lambda: None)
+        web.request(fetcher, "https", "example.org", 443, "/", time.monotonic() + 5)
+        self.assertIn(b"\r\nHost: example.org\r\n", theirs.recv(4096))
 
     def test_encodings(self):
         html = {"Content-Type": "text/html"}
@@ -388,41 +410,80 @@ class Web(unittest.TestCase):
 
     def test_slow_server(self):
         """The time limit is for the whole page, not for every piece of it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            context, certificate = self.make_certificate(tmp)
+            f = Fetcher()
+            f.web_tls.load_verify_locations(certificate)
+            start = b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n"
+            for name, scheme, first, rest in (
+                    ("headers", "http", start, b"X: y\r\n"), ("body", "http", start + b"\r\n", b"x"),
+                    ("body", "https", start + b"\r\n", b"x"), ("handshake", "https", None, b"\x16")):
+                with self.subTest(name, scheme=scheme):
+                    self.check_slow(f, scheme, context if first and scheme == "https" else None, first or b"", rest)
+
+    def check_slow(self, fetcher, scheme, context, first, rest):
         server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
 
         def drip():
             sock, _ = server.accept()
-            with sock:
-                try:
-                    sock.sendall(b"HTTP/1.0 200 OK\r\n")
-                    while True:
-                        sock.sendall(b"X: y\r\n")
-                        time.sleep(0.2)
-                except OSError:
-                    pass
+            try:
+                if context:
+                    sock = context.wrap_socket(sock, server_side=True)
+                sock.sendall(first)
+                for byte in (b"\x16\x03\x03\x3f\xff\x02" if not first else b"") + rest * 40:
+                    sock.sendall(bytes([byte]))
+                    time.sleep(0.1)
+            except OSError:
+                pass
+            sock.close()
         threading.Thread(target=drip, daemon=True).start()
-        start = time.monotonic()
-        with unittest.mock.patch("smolhelper.web.TIMEOUT", 1):
-            page, _ = Fetcher().web(f"http://127.0.0.1:{server.getsockname()[1]}/")
-        self.assertIn("too long", page["message"])
-        self.assertLess(time.monotonic() - start, 3)
+        began = time.monotonic()
+        with unittest.mock.patch("smolhelper.web.TIMEOUT", 1), unittest.mock.patch("threading.excepthook") as hook:
+            page, _ = fetcher.web(f"{scheme}://127.0.0.1:{server.getsockname()[1]}/")
+        self.assertIn("too long", page.get("message", ""))
+        self.assertLess(time.monotonic() - began, 2.5)
+        hook.assert_not_called()
+
+    def test_big_download(self):
+        """What cannot be shown is known from the headers, so it is not downloaded."""
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+
+        def answer():
+            sock, _ = server.accept()
+            with sock:
+                sock.recv(4096)
+                sock.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: application/zip\r\nContent-Length: 50000000\r\n\r\nPK")
+                stop.wait(10)
+        threading.Thread(target=answer, daemon=True).start()
+        with unittest.mock.patch("smolhelper.web.TIMEOUT", 2):
+            page, _ = Fetcher().web(f"http://127.0.0.1:{server.getsockname()[1]}/a.zip")
+        self.assertEqual(page["kind"], "external")
+
+    @staticmethod
+    def make_certificate(folder):
+        """Return (server context, certificate file) for 127.0.0.1."""
+        pem = os.path.join(folder, "c.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", pem, "-out", pem + ".crt"],
+                       check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(pem + ".crt", pem)
+        return context, pem + ".crt"
 
     def test_certificate(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pem = os.path.join(tmp, "c.pem")
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
-                            "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", pem, "-out", pem + ".crt"],
-                           check=True, capture_output=True)
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(pem + ".crt", pem)
+            context, certificate = self.make_certificate(tmp)
             base = self.serve({"/": (200, {"Content-Type": "text/plain"}, b"ok")}, context)
             f = Fetcher()
             page, _ = f.web(base + "/")
             self.assertEqual((page["kind"], self.seen), ("error", []))
             self.assertIn("certificate", page["message"])
             self.assertNotIn("code", page, "the game would offer to trust it")
-            f.web_tls.load_verify_locations(pem + ".crt")
+            f.web_tls.load_verify_locations(certificate)
             self.assertEqual(f.web(base + "/")[0].get("text"), "ok")
 
 
