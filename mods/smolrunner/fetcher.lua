@@ -41,8 +41,9 @@ end
 
 local web = assert(loadfile(core.get_modpath("smolrunner") .. "/web.lua"))(http, fetcher.has_helper and ask_helper or nil)
 
--- callback(page); failures arrive as a page of kind "error".
-function fetcher.page(url, query, accept, callback)
+-- callback(page); failures arrive as a page of kind "error", with "answered" if
+-- there is a server. guess: the kind of server is only guessed.
+function fetcher.page(url, query, accept, callback, guess)
 	if not http then
 		return callback(error_page(url, fetcher.NO_NETWORK))
 	elseif url:lower():find("^https?://") then
@@ -56,6 +57,9 @@ function fetcher.page(url, query, accept, callback)
 	end
 	if accept then
 		path = path .. "&accept=" .. core.urlencode(accept)
+	end
+	if guess then
+		path = path .. "&guess=1"
 	end
 	ask_helper(path, url, function(page)
 		if page.source then

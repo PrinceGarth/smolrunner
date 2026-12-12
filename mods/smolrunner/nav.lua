@@ -416,10 +416,11 @@ local function open_typed(player, address, opts)
 	local function try(number)
 		opts.on_error = function(page)
 			first = first or page
-			if SCHEMES[number + 1] then
+			if SCHEMES[number + 1] and not page.answered then
 				return try(number + 1)
 			end
-			receive(core.get_player_by_name(name), nav.state(player), first, {})
+			player = core.get_player_by_name(name)
+			receive(player, nav.state(player), page.answered and page or first, {})
 		end
 		nav.open(core.get_player_by_name(name), SCHEMES[number] .. address, opts)
 	end
@@ -479,7 +480,7 @@ function nav.open(player, url, opts)
 			return opts.on_error(page)
 		end
 		receive(player, state, page, opts)
-	end)
+	end, opts.on_error ~= nil)
 end
 
 -- Opens a link of a page, or asks for the words if it is a search form.

@@ -129,9 +129,13 @@ local function fetch(address, callback)
 		if result.timeout then
 			callback(error_page(address, "The server took too long to answer."))
 		elseif not result.succeeded then
-			callback(error_page(address, "Connection failed: " .. (result.error or "the server could not be reached")))
+			local page = error_page(address, "Connection failed: " .. (result.error or "the server could not be reached"))
+			page.answered = (result.error or ""):find("certificate") ~= nil
+			callback(page)
 		elseif result.code >= 400 then
-			callback(error_page(address, ("The server answered with error %d."):format(result.code)))
+			local page = error_page(address, ("The server answered with error %d."):format(result.code))
+			page.answered = true
+			callback(page)
 		elseif #result.data > MAX_BYTES then
 			callback(error_page(address, "The page is larger than 4 MB."))
 		else

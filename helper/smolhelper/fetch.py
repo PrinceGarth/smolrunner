@@ -42,7 +42,7 @@ class Fetcher:
 
     # -- network ----------------------------------------------------------
 
-    def connect(self, host, port, deadline):
+    def connect(self, host, port, deadline, patience=10):
         try:
             infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (OSError, UnicodeError) as e:
@@ -54,7 +54,7 @@ class Fetcher:
                 continue
             sock = socket.socket(family, kind, proto)
             try:
-                sock.settimeout(max(0.1, min(10, deadline - time.monotonic())))
+                sock.settimeout(max(0.1, min(patience, deadline - time.monotonic())))
                 sock.connect(addr)
                 sock.settimeout(max(0.1, deadline - time.monotonic()))
                 return sock
@@ -108,9 +108,12 @@ class Fetcher:
 
     # -- entry point ------------------------------------------------------
 
-    def fetch(self, url, query=None, accept=None):
-        """Return (page, blob). blob is image data for pages of kind image."""
-        return self.guarded(url, self.open, query, accept)
+    def fetch(self, url, query=None, accept=None, guess=False):
+        """Return (page, blob). blob is image data for pages of kind image.
+
+        guess: nobody said that this is a Gopher server. Many web servers do not
+        even refuse, so this is given up sooner."""
+        return self.guarded(url, self.open, query, accept, 3 if guess else 10)
 
     def web(self, url):
         """The same for http:// and https://, but text is returned as {url, type, text}."""
@@ -132,10 +135,10 @@ class Fetcher:
         except ValueError:  # from urllib, for example for "http://[x/"
             return {"kind": "error", "url": url, "message": f"Bad address: {url}"}, None
 
-    def open(self, url, query, accept):
+    def open(self, url, query, accept, patience):
         scheme = url.partition(":")[0]
         if scheme == "gopher":
-            page, blob = self.gopher(url, query)
+            page, blob = self.gopher(url, query, patience)
         elif scheme == "gemini":
             page, blob = self.gemini(url, query, accept)
         elif scheme == "nex":
@@ -156,7 +159,7 @@ class Fetcher:
 
     # -- gopher -----------------------------------------------------------
 
-    def gopher(self, url, query):
+    def gopher(self, url, query, patience):
         u = urls.parse_gopher(url)
         if query is not None:
             u.search = query.encode().translate(None, b"\r\n\t\0")
@@ -169,7 +172,7 @@ class Fetcher:
             return {"kind": "external", "url": url, "title": title}, None
         request = u.selector + (b"\t" + u.search if u.search is not None else b"") + b"\r\n"
         deadline = time.monotonic() + TIMEOUT
-        with self.connect(u.host, u.port, deadline) as sock:
+        with self.connect(u.host, u.port, deadline, patience) as sock:
             sock.sendall(request)
             data = self.read_all(sock, deadline)
         if u.type in "17":

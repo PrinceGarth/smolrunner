@@ -73,6 +73,13 @@ class WebPages(Game):
         self.player.click_link(1)
         self.expect_address(self.base + "/two.html")
 
+    def test_wrong_address_without_scheme(self):
+        """The server that answered knows best what is wrong."""
+        self.refuse_gopher()
+        self.open(self.host + "/nothing-here")
+        self.player.expect_window("404")
+        self.player.expect_window(self.base + "/nothing-here")
+
     def test_daylight(self):
         """The game sets the light itself, because the engine takes long for it."""
         self.open(self.base + "/")
@@ -85,17 +92,20 @@ class WebPages(Game):
             end end
             return least end)()"""), "15")
 
-    def test_address_without_scheme(self):
-        """One kind of server after the other is tried. This one only speaks plain HTTP."""
+    def refuse_gopher(self):
         self.rig.lua("""smoltest_page, smoltest_tried = smolrunner.fetcher.page, ""
-            smolrunner.fetcher.page = function(url, query, accept, callback)
+            smolrunner.fetcher.page = function(url, query, accept, callback, guess)
                 smoltest_tried = smoltest_tried .. url:match("^%a+") .. " "
                 if url:find("^gopher:") then  -- a web server has nothing on that port
                     return callback({kind = "error", url = url, message = "refused"})
                 end
-                smoltest_page(url, query, accept, callback)
+                smoltest_page(url, query, accept, callback, guess)
             end""")
         self.addCleanup(self.rig.lua, "smolrunner.fetcher.page = smoltest_page")
+
+    def test_address_without_scheme(self):
+        """One kind of server after the other is tried. This one only speaks plain HTTP."""
+        self.refuse_gopher()
         self.open(self.host + "/two.html")
         self.expect_address(self.base + "/two.html")
         helper = self.options.get("helper", True)

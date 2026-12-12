@@ -1,6 +1,6 @@
 """Tiny HTTP API on localhost that the game mod talks to.
 
-GET /page?url=...[&q=search text][&accept=certificate fingerprint] -> JSON
+GET /page?url=...[&q=search text][&accept=certificate fingerprint][&guess=1] -> JSON
 GET /web?url=...   -> the same for web pages, but text as {url, type, text}
 GET /blob?id=...  -> image bytes announced by an earlier /page answer
 Every request needs the X-Smolrunner-Token header, so that web pages and other
@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
                 if parts.path == "/web":
                     page, blob = self.server.fetcher.web(args["url"])
                 else:
-                    page, blob = self.server.fetcher.fetch(args["url"], args.get("q"), args.get("accept"))
+                    page, blob = self.server.fetcher.fetch(args["url"], args.get("q"), args.get("accept"), "guess" in args)
             except Exception as e:  # a bug must reach the player as a message, not a timeout
                 page, blob = {"kind": "error", "url": args["url"], "message": f"Internal error: {e!r}"}, None
             if blob is not None:

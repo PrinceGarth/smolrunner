@@ -528,6 +528,24 @@ class Web(unittest.TestCase):
             self.assertEqual(page["kind"], "error", address)
             self.assertIn("ddress", page["message"])
 
+    def test_answered(self):
+        """Tells a server that says no from one that is not there."""
+        base = self.serve({})
+        self.assertTrue(Fetcher().web(base + "/gone")[0]["answered"])
+        self.assertNotIn("answered", Fetcher().web("http://127.0.0.1:1/")[0])
+
+    def test_guess(self):
+        """A guessed address is given up sooner, because many web servers ignore the Gopher port."""
+        limits = []
+
+        class Silent(Fetcher):
+            def connect(self, host, port, deadline, patience=10):
+                limits.append(patience)
+                raise OSError("silence")
+        Silent().fetch("gopher://h/")
+        Silent().fetch("gopher://h/", guess=True)
+        self.assertEqual(limits, [10, 3])
+
     def test_patience(self):
         """Only connecting has a short limit; after that, servers may think for a while."""
         server = socket.create_server(("127.0.0.1", 0))

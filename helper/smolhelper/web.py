@@ -130,7 +130,8 @@ def request(fetcher, scheme, host, port, target, deadline):
             raise FetchError(TOO_SLOW)
         return response.status, response.reason, response.headers, body
     except ssl.SSLCertVerificationError as e:
-        raise FetchError(f"The certificate of {host} is not valid, so the connection is not safe. ({e.verify_message})") from e
+        raise FetchError(f"The certificate of {host} is not valid, so the connection is not safe. ({e.verify_message})",
+                         answered=True) from e
     except (OSError, http.client.HTTPException) as e:
         if isinstance(e, TimeoutError) or time.monotonic() >= deadline:
             raise FetchError(TOO_SLOW) from e
@@ -160,9 +161,9 @@ def open_page(fetcher, url):
             return {"kind": "page", "format": "text", "url": old, "title": "This page has moved",
                     "lines": [{"t": "link", "s": url, "url": url, "icon": parse.icon_for_url(url)}]}, None
     else:
-        raise FetchError("The page forwards too many times")
+        raise FetchError("The page forwards too many times", answered=True)
     if status >= 400:
-        raise FetchError(f"The server answered: {status} {parse.clean(reason)}")
+        raise FetchError(f"The server answered: {status} {parse.clean(reason)}", answered=True)
     title = parse.decode(urls.unquote_to_bytes(urlsplit(url).path)).strip("/").rpartition("/")[2] or urlsplit(url).hostname
     kind = kind_of(headers)
     if kind is None:
