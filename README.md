@@ -1,6 +1,6 @@
 # smolrunner
 
-Walk the small net in 3D: Gopher, Gemini and Nex as places in
+Walk the small net in 3D: small websites, Gopher, Gemini and Nex as places in
 [Luanti](https://www.luanti.org), in the spirit of the original 1995 GopherVR.
 The name is a nod to the netrunners of cyberpunk.
 
@@ -45,11 +45,15 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
 
 ## What it can show
 
-- Gopher menus, text, searches, HTML files as plain text, PNG, JPEG and GIF pictures
+- Web pages (`http://`, `https://`) made of plain HTML, the kind you find on
+  [Wiby](https://wiby.me): text, links, pictures, frames and simple search forms.
+  There is no JavaScript and no CSS, so big modern sites often show little.
+  Certificates are always checked.
+- Gopher menus, text, searches, HTML files, PNG, JPEG and GIF pictures
 - Gemini pages, text, pictures, input prompts and redirects. Certificates are
   remembered on the first visit, and you are asked if one changes.
 - Nex directories, text and pictures (`nex://`)
-- Web links can be handed to your web browser. For telnet, sound and other files
+- Web pages can also be handed to your web browser. For telnet, sound and other files
   you get the address to copy.
 
 Gemini client certificates and downloads are not supported.
@@ -62,14 +66,30 @@ Others join with their own Luanti client. Players who open the same address meet
 in the same place. In this mode, addresses on your local network are blocked
 unless you add `--allow-private`.
 
+## Without the helper
+
+The game in `games/smolrunner/` also runs on its own, for example installed from
+ContentDB. It then opens web pages only. Luanti has to allow it the network: add
+`smolrunner` to the setting `secure.http_mods` ("HTTP mods"). What is missing:
+
+- Gopher, Gemini and Nex
+- pictures inside the game; they open in your web browser
+- the address a page was forwarded to, so relative links can occasionally be wrong
+
+On a shared server without the helper, web pages are off unless its owner turns on
+`smolrunner_web_without_helper`, because the server would fetch any address a
+player asks for, also from its own network.
+
+The launcher always starts its own copy of the game, never an installed one.
+
 ## How it works
 
 Luanti mods can only make HTTP requests, so there are three parts:
 
 - `smolrunner` starts the helper and Luanti with the right settings.
-- `helper/` speaks Gopher, Gemini and Nex and returns pages as JSON. It listens only
+- `helper/` speaks Gopher, Gemini, Nex and HTTP and returns pages as JSON. It listens only
   on 127.0.0.1 and needs a token that is new on every start.
-- `games/smolrunner/` is the Luanti game that builds the places.
+- `games/smolrunner/` is the Luanti game that reads HTML and builds the places.
 
 ## Security
 
@@ -89,9 +109,17 @@ Flatpak. `--no-helper-sandbox` turns the helper's sandbox off and prints a warni
     python3 tests/test_helper.py
     python3 tests/test_sandbox.py     # cannot run inside another sandbox
     python3 tests/test_launcher.py
-    luajit tests/test_layout.lua
+    python3 tests/test_release.py
+    for t in url html web layout reader; do luajit tests/test_$t.lua; done
     python3 tests/ingame/test_two_players.py   # real server and clients; needs the Luanti Flatpak and gcc
     python3 tests/ingame/test_protocols.py     # Nex and Gemini in a real client; also needs openssl
+    python3 tests/ingame/test_web.py           # web pages, with and without the helper
     python3 tools/make_textures.py path/to/Cousine-Bold.ttf   # needs Pillow
 
-The letter pictures (`smolrunner_u*.png`) are drawn from Cousine Bold, Apache License 2.0.
+`tools/make_release.py` makes `dist/smolrunner.zip`, the package for ContentDB, from
+the last commit.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Code and textures were made with Claude (Anthropic)
+through Claude Code. The letter pictures (`smolrunner_u*.png`) are drawn from Cousine Bold, Apache License 2.0.
