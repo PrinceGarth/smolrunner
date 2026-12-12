@@ -128,7 +128,7 @@ class FakeGopher(socketserver.ThreadingTCPServer):
 
 
 class Rig:
-    games = ROOT / "games"
+    games = None  # a folder with the game in "smolrunner"; default: as if this repository were cloned into one
 
     def __init__(self, port=31234):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -155,6 +155,10 @@ class Rig:
         self.engine.chmod(0o755)
         (self.dir / "user").mkdir()
         (self.dir / "cache").mkdir()
+        if not self.games:
+            self.games = self.dir / "games"
+            self.games.mkdir()
+            (self.games / "smolrunner").symlink_to(ROOT)
 
     def start(self, command, log, **kwargs):
         with open(self.dir / log, "w") as f:

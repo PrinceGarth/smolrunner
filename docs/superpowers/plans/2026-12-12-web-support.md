@@ -1,5 +1,7 @@
 # Web Support Implementation Plan
 
+> Written before the game moved to the top of the repository: `games/smolrunner/` below is now the top folder.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** smolrunner opens simple web pages with or without its helper, and the game is ready for ContentDB.

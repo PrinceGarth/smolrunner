@@ -1,6 +1,6 @@
 -- Run with: luajit tests/test_url.lua
 local dir = arg[0]:match("^(.*)/[^/]*$") or "."
-local url = dofile(dir .. "/../games/smolrunner/mods/smolrunner/url.lua")
+local url = dofile(dir .. "/../mods/smolrunner/url.lua")
 local function same(got, want) assert(got == want, ("got %s, want %s"):format(tostring(got), tostring(want))) end
 
 local base = "http://h.org/a/b.html?q=1"

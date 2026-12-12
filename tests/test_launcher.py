@@ -19,7 +19,8 @@ class OwnGame(unittest.TestCase):
     def check_link(self):
         launcher["prepare_game"](self.data)
         self.assertTrue(self.link.is_symlink())
-        self.assertEqual(self.link.resolve(), launcher["ROOT"] / "games/smolrunner")
+        self.assertEqual(self.link.resolve(), launcher["ROOT"])
+        self.assertTrue((self.link / "game.conf").is_file())
         self.assertEqual(list(self.link.parent.iterdir()), [self.link], "nothing left behind")
 
     def test_new(self):

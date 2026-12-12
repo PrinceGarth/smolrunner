@@ -1,5 +1,7 @@
 # Web support for smolrunner, with and without the helper
 
+> Written before the game moved to the top of the repository: `games/smolrunner/` below is now the top folder.
+
 Status: draft, waiting for approval. Nothing here has been built.
 
 Decisions marked **(my call)** were made by Claude while writing this, not by the

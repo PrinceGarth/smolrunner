@@ -29,7 +29,7 @@ mod_storage_backend = sqlite3
 
 def prepare_game(data):
     """Offer our copy of the game to Luanti under its own ID, also to worlds that used the old one."""
-    link, target = data / "games" / GAME_ID, ROOT / "games/smolrunner"
+    link, target = data / "games" / GAME_ID, ROOT
     link.parent.mkdir(exist_ok=True)
     if link.exists() and not link.is_symlink():
         sys.exit(f"{link} should be a link that this program makes, but something else is there. Please move it away.")

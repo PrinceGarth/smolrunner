@@ -1,6 +1,6 @@
 -- Run with: luajit tests/test_reader.lua
 local dir = arg[0]:match("^(.*)/[^/]*$") or "."
-local mod = dir .. "/../games/smolrunner/mods/smolrunner/"
+local mod = dir .. "/../mods/smolrunner/"
 
 local on_fields, shown
 core = {

@@ -8,7 +8,6 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = ROOT / "games/smolrunner"
 
 
 class Release(unittest.TestCase):
@@ -28,18 +27,20 @@ class Release(unittest.TestCase):
             names = set(zipped.namelist())
             self.assertLessEqual({"game.conf", "LICENSE", "README.md", ".cdb.json", "screenshot.png",
                                   "settingtypes.txt", "mods/smolrunner/init.lua"}, names)
-            self.assertFalse([n for n in names if "helper" in n or n.endswith((".py", ".pyc"))])
+            self.assertEqual({n.split("/")[0] for n in names},
+                             {".cdb.json", "LICENSE", "LICENSE-Apache-2.0.txt", "README.md", "game.conf", "menu",
+                              "minetest.conf", "mods", "screenshot.png", "settingtypes.txt"}, "only the game")
+            self.assertEqual(len(names), len(zipped.namelist()), "nothing twice")
+            self.assertNotIn("./smolrunner", zipped.read("README.md").decode(), "the launcher is not in the package")
             meta = json.loads(zipped.read(".cdb.json"))
             self.assertEqual((meta["type"], meta["name"], meta["licenses"], meta["ai_disclosure"]),
                              ("GAME", "smolrunner", ["MIT", "Apache-2.0"], "GENERATED"))
             self.assertIn("secure.http_mods", meta["long_description"])
             self.assertNotIn("repo", meta, "ContentDB does not take it from here")
             self.assertIn("min_minetest_version = 5.12", zipped.read("game.conf").decode())
-        for name in ("LICENSE", "LICENSE-Apache-2.0.txt"):
-            self.assertEqual((ROOT / name).read_text(), (GAME / name).read_text())
 
     def test_refuses_uncommitted_changes(self):
-        stray = GAME / "stray-test-file"
+        stray = ROOT / "mods/smolrunner/stray-test-file"
         stray.write_text("x")
         self.addCleanup(stray.unlink)
         result = self.make()

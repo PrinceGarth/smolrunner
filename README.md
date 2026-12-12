@@ -67,8 +67,12 @@ unless you add `--allow-private`.
 
 ## Without the helper
 
-The game in `games/smolrunner/` also runs on its own, for example installed from
-ContentDB. It then opens web pages only. Luanti has to allow it the network: add
+This repository is also a normal Luanti game. Install it from ContentDB, or clone it
+into the `games` folder of your Luanti profile; the folder must be called `smolrunner`:
+
+    git clone https://github.com/PrinceGarth/smolrunner.git
+
+Started from Luanti's menu, it opens web pages only. Luanti has to allow it the network: add
 `smolrunner` to the setting `secure.http_mods` ("HTTP mods"). What is missing:
 
 - Gopher, Gemini and Nex
@@ -90,7 +94,8 @@ Luanti mods can only make HTTP requests, so there are three parts:
 - `smolrunner` starts the helper and Luanti with the right settings.
 - `helper/` speaks Gopher, Gemini, Nex and HTTP and returns pages as JSON. It listens only
   on 127.0.0.1 and needs a token that is new on every start.
-- `games/smolrunner/` is the Luanti game that reads HTML and builds the places.
+- `mods/`, `game.conf` and the files next to it are the Luanti game that reads HTML
+  and builds the places.
 
 ## Security
 

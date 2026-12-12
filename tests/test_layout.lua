@@ -1,6 +1,6 @@
 -- Run with: luajit tests/test_layout.lua
 local dir = arg[0]:match("^(.*)/[^/]*$") or "."
-local layout = dofile(dir .. "/../games/smolrunner/mods/smolrunner/layout.lua")
+local layout = dofile(dir .. "/../mods/smolrunner/layout.lua")
 
 local function link(s) return {t = "link", s = s, url = "gopher://h/1/" .. s, icon = "menu"} end
 local function text(s, t) return {t = t or "pre", s = s} end

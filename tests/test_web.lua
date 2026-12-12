@@ -1,6 +1,6 @@
 -- Run with: luajit tests/test_web.lua
 local dir = arg[0]:match("^(.*)/[^/]*$") or "."
-local mod = dir .. "/../games/smolrunner/mods/smolrunner/"
+local mod = dir .. "/../mods/smolrunner/"
 
 local function same(got, want)
 	assert(got == want, ("got  %s\nwant %s"):format(tostring(got), tostring(want)))

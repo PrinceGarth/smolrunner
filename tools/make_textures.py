@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = Path(__file__).parent.parent / "games/smolrunner/mods/smolrunner/textures"
+OUT = Path(__file__).parent.parent / "mods/smolrunner/textures"
 GLYPH_W, GLYPH_H = 12, 22
 
 ICONS = {}

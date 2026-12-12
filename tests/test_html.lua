@@ -1,6 +1,6 @@
 -- Run with: luajit tests/test_html.lua
 local dir = arg[0]:match("^(.*)/[^/]*$") or "."
-local mod = dir .. "/../games/smolrunner/mods/smolrunner/"
+local mod = dir .. "/../mods/smolrunner/"
 dofile(mod .. "url.lua")
 local html = dofile(mod .. "html.lua")
 
