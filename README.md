@@ -1,0 +1,94 @@
+# smolrunner
+
+Walk the small net in 3D: Gopher, Gemini and Nex as places in
+[Luanti](https://www.luanti.org), in the spirit of the original 1995 GopherVR.
+The name is a nod to the netrunners of cyberpunk.
+
+Every menu is a place, every link is a thing standing in it, and long menus rise
+around you like an amphitheatre. Your history is a trail of islands joined by
+bridges, so you can simply walk back.
+
+![The classifieds of Nightfall City, with the controls in front and the folder's texts standing in rings](docs/screenshot.png)
+
+## Start
+
+You need [Luanti](https://www.luanti.org) 5.12 or newer (a normal install or the
+Flatpak), Python 3.10 or newer, and bubblewrap (`bwrap`; most Linux desktops
+have it already because Flatpak uses it).
+
+    ./smolrunner
+
+This starts Luanti directly in the browser world. Your normal Luanti profile is
+not touched: world, bookmarks and settings live in `~/.local/share/smolrunner`.
+If you used it when it was still called gophervr, your bookmarks and settings are
+copied from `~/.local/share/gophervr` on the first start.
+
+## Controls
+
+| Input | What it does |
+|---|---|
+| Click (either button) | Open a thing, also from far away |
+| The small things at the entrance | Forward, up, home, address, read as text, bookmark this page, your bookmarks |
+| The pillar in the middle of every island | Back to where you came from |
+| Walk over a bridge | Behind you: back to the page you came from. Straight ahead: forward again |
+| Walk into a terrace | Step up onto it, no jumping needed |
+| `K` | Fly |
+| `I` | The same controls anywhere, plus your history |
+| `/go <address>` | Open an address; `gopher://` may be left out |
+| `/open <number>` | Open the thing with this number |
+
+`/back`, `/forward`, `/up`, `/home`, `/reload`, `/read`, `/bookmark` and
+`/bookmarks` also work.
+
+## What it can show
+
+- Gopher menus, text, searches, HTML files as plain text, PNG, JPEG and GIF pictures
+- Gemini pages, text, pictures, input prompts and redirects. Certificates are
+  remembered on the first visit, and you are asked if one changes.
+- Nex directories, text and pictures (`nex://`)
+- Web links can be handed to your web browser. For telnet, sound and other files
+  you get the address to copy.
+
+Gemini client certificates and downloads are not supported.
+
+## Browse together
+
+    ./smolrunner --server --port 30000
+
+Others join with their own Luanti client. Players who open the same address meet
+in the same place. In this mode, addresses on your local network are blocked
+unless you add `--allow-private`.
+
+## How it works
+
+Luanti mods can only make HTTP requests, so there are three parts:
+
+- `smolrunner` starts the helper and Luanti with the right settings.
+- `helper/` speaks Gopher, Gemini and Nex and returns pages as JSON. It listens only
+  on 127.0.0.1 and needs a token that is new on every start.
+- `games/smolrunner/` is the Luanti game that builds the places.
+
+## Security
+
+The helper reads whatever strangers' servers send, so `./smolrunner` always runs it
+in a bubblewrap sandbox. It sees system programs and libraries (read-only), a few
+network settings from `/etc`, its own code (read-only) and
+`~/.local/share/smolrunner/helper`, where it remembers certificates. It does not see
+your home folder, other processes or your desktop session. If the sandbox cannot
+start, smolrunner does not start either.
+
+The sandbox does not limit the network: the helper can still connect to any
+address your computer can reach. Luanti itself is only sandboxed if you use its
+Flatpak. `--no-helper-sandbox` turns the helper's sandbox off and prints a warning.
+
+## Develop
+
+    python3 tests/test_helper.py
+    python3 tests/test_sandbox.py     # cannot run inside another sandbox
+    python3 tests/test_launcher.py
+    luajit tests/test_layout.lua
+    python3 tests/ingame/test_two_players.py   # real server and clients; needs the Luanti Flatpak and gcc
+    python3 tests/ingame/test_protocols.py     # Nex and Gemini in a real client; also needs openssl
+    python3 tools/make_textures.py path/to/Cousine-Bold.ttf   # needs Pillow
+
+The letter pictures (`smolrunner_u*.png`) are drawn from Cousine Bold, Apache License 2.0.

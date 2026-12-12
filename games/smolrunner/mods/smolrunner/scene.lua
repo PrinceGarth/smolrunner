@@ -1,0 +1,507 @@
+-- Builds places and the bridges between them.
+--
+-- Every place is an island on a grid. Each player has a column; a page opened
+-- from another page is built in the next cell to the north, so that a player's
+-- history is a trail of islands: south leads back, north leads forward. A
+-- player who opens an address where somebody else already is joins them there.
+local layout, label = smolrunner.layout, smolrunner.label
+
+local scene = {}
+smolrunner.scene = scene
+
+-- Distance between islands. nav.lua moves players over at the halfway line.
+scene.ROW = 100
+local COLUMN = 200
+local LIMIT = 30000
+local CACHE_SECONDS = 300
+local HEADROOM = 4
+-- Bridges reach a little past the halfway line, so that nobody falls off the
+-- end while being moved to an island that is not really next door.
+local BRIDGE_END = scene.ROW / 2 + 3
+local BRIDGE_HALF_WIDTH = 2
+
+scene.ENTRANCE = vector.new(0, -0.5, -8)
+
+-- The controls float in an arc around the entrance. They stay below eye level
+-- (1.6 nodes), so that they never hide the things behind them.
+local CONTROLS = {
+	{"forward", "Forward", "Go forward again"},
+	{"up", "Up", "Go up one level on this site"},
+	{"home", "Home", "Go to the start page"},
+	{"address", "Address", "Type a Gopher, Gemini or Nex address"},
+	{"read", "Read", "Read this page as text", "page"},
+	{"bookmark", "Bookmark", "Add this page to your bookmarks, or remove it"},
+	{"bookmarks", "My marks", "Go to your bookmarks"},
+}
+local CONTROL_DISTANCE, CONTROL_SPACING = 6, 1.25
+local KIOSK_HEIGHT = 2  -- pedestal nodes in the pillar at the middle of the island
+
+local plots = {}    -- "column row" -> {column, row, center, radius, height, scene}
+local by_key = {}   -- key -> newest place with this key
+local columns = 0   -- number of columns in use
+
+-- Entities -----------------------------------------------------------------
+
+-- Right-click and left click both open.
+local function activate(self, player)
+	if self.exhibit and player and player:is_player() then
+		smolrunner.nav.activate(player, self.exhibit)
+	end
+end
+
+local function register(name, properties)
+	properties.static_save = false
+	properties.physical = false
+	properties.glow = 14
+	core.register_entity("smolrunner:" .. name, {
+		initial_properties = properties,
+		on_activate = function(self)
+			self.object:set_armor_groups({immortal = 1})
+		end,
+		on_rightclick = activate,
+		on_punch = function(self, player)
+			activate(self, player)
+			return true
+		end,
+	})
+end
+
+register("thing", {
+	visual = "wielditem",
+	wield_item = "smolrunner:icon_menu",
+	visual_size = {x = 0.95, y = 0.95},
+	selectionbox = {-1, -1.2, -1, 1, 1, 1},
+})
+register("label", {
+	visual = "upright_sprite",
+	textures = {"blank.png", "blank.png"},
+	pointable = false,
+})
+register("sign", {
+	visual = "upright_sprite",
+	textures = {"blank.png", "blank.png"},
+	selectionbox = {-1.6, -1, -0.4, 1.6, 1, 0.4},
+})
+
+local function add_label(place, name, pos, yaw, text, width, opts)
+	local texture, ratio = label.texture(text, opts)
+	local height = width / ratio
+	if opts.grow_up then
+		pos = vector.offset(pos, 0, height / 2, 0)
+	end
+	local object = core.add_entity(pos, "smolrunner:" .. name)
+	if not object then
+		return
+	end
+	object:set_properties({textures = {texture, texture}, visual_size = {x = width, y = height}})
+	object:set_yaw(yaw)
+	if place then
+		place.objects[#place.objects + 1] = object
+	end
+	return object
+end
+
+local function add_thing(place, pos, yaw, icon, exhibit, infotext)
+	local object = core.add_entity(pos, "smolrunner:thing")
+	if not object then
+		return
+	end
+	object:set_properties({wield_item = "smolrunner:icon_" .. icon, infotext = infotext})
+	object:set_yaw(yaw)
+	object:get_luaentity().exhibit = exhibit
+	place.objects[#place.objects + 1] = object
+	return object
+end
+
+local LABEL_COLORS = {
+	menu = "#ffd878", search = "#9fe0ff", image = "#b6f0c0", sound = "#e0b3ff", web = "#9cc8ff",
+	capsule = "#ffc2b5", error = "#ff9a94", more = "#8df0b1",
+}
+
+local function clear_objects(place)
+	for _, object in ipairs(place.objects) do
+		if object:get_pos() then
+			object:remove()
+		end
+	end
+	place.objects = {}
+end
+
+local function spawn_objects(place)
+	clear_objects(place)
+	local center = place.plot.center
+	for i, control in ipairs(CONTROLS) do
+		local angle = (i - (#CONTROLS + 1) / 2) * CONTROL_SPACING / CONTROL_DISTANCE
+		local pos = center + scene.ENTRANCE
+			+ vector.new(math.sin(angle) * CONTROL_DISTANCE, 0, math.cos(angle) * CONTROL_DISTANCE)
+		local object = add_thing(place, vector.offset(pos, 0, 0.92, 0), -angle, control[4] or control[1],
+			{action = control[1]}, control[3])
+		if object then
+			object:set_properties({visual_size = {x = 0.45, y = 0.45}, selectionbox = {-0.5, -0.7, -0.5, 0.5, 0.4, 0.5}})
+		end
+		add_label(place, "label", vector.offset(pos, 0, 0.05, 0), -angle, control[2], 1.15,
+			{columns = 9, lines = 1, grow_up = true})
+	end
+	-- The kiosk in the middle takes everybody back to where they came from.
+	local top = vector.offset(center, 0, KIOSK_HEIGHT - 0.5, 0)
+	add_thing(place, vector.offset(top, 0, 1.1, 0), 0, "back", {action = "back"},
+		"Go back to where you came from")
+	add_label(place, "label", vector.offset(top, 0, 2.1, 0), 0, place.page.title or "", 4.8,
+		{columns = 22, lines = 3, grow_up = true, color = "#ffd878"})
+	for i, exhibit in ipairs(place.exhibits) do
+		local at = place.places[i]
+		local base = vector.offset(center, at.x, (at.ring - 1) * layout.TIER - 0.5, at.z)
+		local yaw = -at.angle
+		if exhibit.icon == "info" then
+			local sign = add_label(place, "sign", vector.offset(base, 0, 0.4, 0), yaw, exhibit.name, 4.8,
+				{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6", border = "#4a5a7c",
+				background = "#141c30"})
+			if sign then
+				sign:set_properties({infotext = "Read this text"})
+				sign:get_luaentity().exhibit = {action = "read", line = exhibit.line}
+			end
+		else
+			add_thing(place, vector.offset(base, 0, 2.1, 0), yaw, exhibit.icon, exhibit,
+				exhibit.name .. "\n" .. exhibit.url)
+			add_label(place, "label", vector.offset(base, 0, 3.1, 0), yaw,
+				exhibit.number .. ". " .. exhibit.name, 4.8,
+				{columns = 22, lines = 3, grow_up = true, color = LABEL_COLORS[exhibit.icon]})
+		end
+	end
+end
+
+local function is_standing(place)
+	for _, object in ipairs(place.objects) do
+		if not object:get_pos() then
+			return false
+		end
+	end
+	return #place.objects > 0
+end
+
+-- Terrain ------------------------------------------------------------------
+
+function scene.hue(url)
+	local host = url:match("^%a+://([^/]*)")
+	if not host then
+		return 18
+	end
+	return tonumber(core.sha1(host):sub(1, 4), 16) % 32
+end
+
+-- reach: how far from the center old nodes may have to be cleared
+local function build_terrain(place, reach)
+	local plot, center = place.plot, place.plot.center
+	local radius = math.max(plot.radius, reach)
+	local height = (layout.ring_at(scene.ROW / 2) - 1) * layout.TIER + HEADROOM
+	local p1 = vector.offset(center, -radius, -1, -radius)
+	local p2 = vector.offset(center, radius, height, radius)
+	local vm = core.get_voxel_manip()
+	local e1, e2 = vm:read_from_map(p1, p2)
+	local area = VoxelArea:new({MinEdge = e1, MaxEdge = e2})
+	local data, param2 = vm:get_data(), vm:get_param2_data()
+	local id = core.get_content_id
+	local air, floor, wall = core.CONTENT_AIR, id("smolrunner:floor"), id("smolrunner:wall")
+	local trim, pedestal = id("smolrunner:trim"), id("smolrunner:pedestal")
+	local hue = scene.hue(place.page.url)
+
+	for z = -radius, radius do
+		for x = -radius, radius do
+			local r = math.sqrt(x * x + z * z)
+			local inside = r <= plot.radius - 0.5
+			local ring = layout.ring_at(r)
+			local top = (ring - 1) * layout.TIER - 1
+			-- The lip of every terrace, and the outer rim, glow.
+			local edge = (ring > 1 and layout.ring_at(r - 1) < ring) or r > plot.radius - 1.5
+			for y = -1, height do
+				local i = area:index(center.x + x, center.y + y, center.z + z)
+				local content = air
+				if inside and y == top then
+					content = edge and trim or floor
+				elseif inside and y < top then
+					content = wall
+				end
+				data[i], param2[i] = content, content == air and 0 or hue
+			end
+		end
+	end
+	local function put(x, y, z, content)
+		local i = area:index(center.x + math.floor(x + 0.5), center.y + y, center.z + math.floor(z + 0.5))
+		data[i], param2[i] = content, hue
+	end
+	for y = 0, KIOSK_HEIGHT - 1 do
+		put(0, y, 0, pedestal)
+	end
+	for i, exhibit in ipairs(place.exhibits) do
+		if exhibit.icon ~= "info" then
+			local at = place.places[i]
+			put(at.x, (at.ring - 1) * layout.TIER, at.z, pedestal)
+		end
+	end
+	vm:set_data(data)
+	vm:set_param2_data(param2)
+	vm:write_to_map(true)
+end
+
+-- Bridges ------------------------------------------------------------------
+
+-- Lays the half of a bridge that belongs to this island. side: 1 is north
+-- (forward), -1 is south (back). It starts on the rim and comes down to ground
+-- level, where it meets the other half.
+local function lay_bridge(place, side)
+	local plot, center = place.plot, place.plot.center
+	plot.bridges[side] = true
+	local top = (place.rings - 1) * layout.TIER
+	local length = scene.ROW / 2 - plot.radius
+	local slope = math.max(1, math.ceil(top / (length - 2)))
+	local deck, edge = {}, {}
+	for z = plot.radius, BRIDGE_END do
+		local y = math.max(0, top - (z - plot.radius) * slope) - 1
+		for x = -BRIDGE_HALF_WIDTH, BRIDGE_HALF_WIDTH do
+			local list = math.abs(x) == BRIDGE_HALF_WIDTH and edge or deck
+			list[#list + 1] = vector.offset(center, x, y, z * side)
+		end
+	end
+	core.load_area(vector.offset(center, -BRIDGE_HALF_WIDTH, -1, plot.radius * side),
+		vector.offset(center, BRIDGE_HALF_WIDTH, top, BRIDGE_END * side))
+	local hue = scene.hue(place.page.url)
+	core.bulk_set_node(deck, {name = "smolrunner:floor", param2 = hue})
+	core.bulk_set_node(edge, {name = "smolrunner:trim", param2 = hue})
+end
+
+function scene.add_bridge(place, side)
+	if scene.is_valid(place) and not place.plot.bridges[side] then
+		lay_bridge(place, side)
+	end
+end
+
+-- A signpost over the start of a bridge that only one player sees, because
+-- everybody has their own history.
+function scene.add_signpost(place, side, name, text)
+	local pos = vector.offset(place.plot.center, 0, (place.rings - 1) * layout.TIER + 3, side * (place.plot.radius - 1))
+	local object = add_label(nil, "sign", pos, side == 1 and 0 or math.pi, text, 4.8,
+		{columns = 22, lines = 3, grow_up = true, color = "#8fc7ff"})
+	if object then
+		object:set_properties({infotext = "Walk over the bridge, or click here"})
+		object:get_luaentity().exhibit = {action = side == 1 and "forward" or "back"}
+		if object.set_observers then
+			object:set_observers({[name] = true})
+		end
+	end
+	return object
+end
+
+-- Plots --------------------------------------------------------------------
+
+local function plot_at(column, row)
+	return plots[column .. " " .. row]
+end
+
+function scene.is_valid(place)
+	return place ~= nil and place.plot.scene == place
+end
+
+-- Is somebody other than the named player there?
+local function has_company(place, name)
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = smolrunner.nav.state(player)
+		if state and state.place == place and player:get_player_name() ~= name then
+			return true
+		end
+	end
+	return false
+end
+
+-- Must this place stay, although the named player wants to build there?
+local function is_needed(place, name)
+	if place.pending > 0 or has_company(place, name) then
+		return true
+	end
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = smolrunner.nav.state(player)
+		if state and state.place == place then
+			return true
+		elseif state and player:get_player_name() ~= name then
+			-- Islands at the other end of somebody's bridges stay, too.
+			for _, i in ipairs({state.index - 1, state.index + 1}) do
+				if state.history[i] and state.history[i].place == place then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function release(plot)
+	local place = plot.scene
+	if place then
+		clear_objects(place)
+		if by_key[place.key] == place then
+			by_key[place.key] = nil
+		end
+		plot.scene = nil
+	end
+end
+
+local function usable(column, row, name)
+	local plot = plot_at(column, row)
+	return column * COLUMN < LIMIT and row * scene.ROW < LIMIT
+		and not (plot and plot.scene and is_needed(plot.scene, name))
+end
+
+-- The cell north of the given place, or else the start of a new column.
+local function choose_cell(from, wanted, name)
+	if wanted and usable(wanted.column, wanted.row, name) then
+		return wanted.column, wanted.row
+	elseif from and usable(from.plot.column, from.plot.row + 1, name) then
+		return from.plot.column, from.plot.row + 1
+	end
+	for column = 0, columns - 1 do
+		local plot = plot_at(column, 0)
+		if not plot.scene then
+			return column, 0
+		end
+	end
+	columns = columns + 1
+	return columns - 1, 0
+end
+
+-- Removes an island that is no longer on anybody's trail.
+local function wipe(plot)
+	release(plot)
+	local empty = {plot = plot, exhibits = {}, page = {url = ""}}
+	plot.radius, plot.bridges = 0, {}
+	build_terrain(empty, BRIDGE_END)
+end
+
+core.register_on_leaveplayer(function(player)
+	local name = player:get_player_name()
+	core.after(0, function()
+		for _, plot in pairs(plots) do
+			if plot.scene and plot.scene.owner == name and not is_needed(plot.scene, name) then
+				release(plot)
+			end
+		end
+	end)
+end)
+
+-- Places -------------------------------------------------------------------
+
+-- A place whose page is recent enough to show without asking the server.
+function scene.cached(key)
+	local place = by_key[key]
+	if place and os.time() - place.built < CACHE_SECONDS then
+		return place
+	end
+end
+
+function scene.joinable(key, name)
+	local place = scene.cached(key)
+	return place and has_company(place, name) and place or nil
+end
+
+local function fill(place, page, part)
+	place.page, place.built = page, os.time()
+	place.exhibits = layout.exhibits(page, part)
+	place.places, place.rings = (page.search and layout.spiral or layout.places)(#place.exhibits)
+	place.plot.radius = layout.ring_radius(place.rings) + 3
+end
+
+local function with_area(place, callback)
+	local center = place.plot.center
+	place.pending = place.pending + 1
+	core.emerge_area(vector.offset(center, -BRIDGE_END, -1, -BRIDGE_END),
+		vector.offset(center, BRIDGE_END, 16, BRIDGE_END), function(_, _, remaining)
+			if remaining == 0 then
+				place.pending = place.pending - 1
+				callback()
+			end
+		end)
+end
+
+-- Lays bridges again that were cut while clearing this plot or its neighbours.
+local function repair_bridges(plot)
+	for row = plot.row - 1, plot.row + 1 do
+		local near = plot_at(plot.column, row)
+		for side in pairs(near and near.scene and near.bridges or {}) do
+			lay_bridge(near.scene, side)
+		end
+	end
+end
+
+-- Goes to a place that is already there.
+function scene.visit(place, callback)
+	with_area(place, function()
+		if not is_standing(place) then
+			spawn_objects(place)
+		end
+		callback(place)
+	end)
+end
+
+-- Shows new content in the same place, for everybody who is there.
+function scene.rebuild(place, page, part, callback)
+	fill(place, page, part)
+	with_area(place, function()
+		build_terrain(place, BRIDGE_END)
+		repair_bridges(place.plot)
+		spawn_objects(place)
+		callback(place)
+	end)
+end
+
+-- opts: key, page, part, name (of the player), from (the place they come
+-- from), wanted (the plot this history entry had before)
+function scene.create(opts, callback)
+	local column, row = choose_cell(opts.from, opts.wanted, opts.name)
+	local plot = plot_at(column, row)
+	local used = plot ~= nil
+	if used then
+		release(plot)
+	else
+		plot = {column = column, row = row, center = vector.new(column * COLUMN, 0, row * scene.ROW)}
+		plots[column .. " " .. row] = plot
+	end
+	plot.bridges = {}
+	local place = {key = opts.key, owner = opts.name, plot = plot, objects = {}, pending = 0}
+	plot.scene = place
+	by_key[opts.key] = place
+	fill(place, opts.page, opts.part)
+	with_area(place, function()
+		build_terrain(place, used and BRIDGE_END or 0)
+		-- What lies further north belongs to a trail that was just abandoned,
+		-- unless this is a place on the way that had to be built again.
+		local beyond = plot_at(column, row + 1)
+		if used and not opts.wanted and beyond and beyond.scene and not is_needed(beyond.scene, opts.name) then
+			wipe(beyond)
+		end
+		if used then
+			repair_bridges(plot)
+		end
+		spawn_objects(place)
+		callback(place)
+	end)
+end
+
+-- The engine drops objects from areas that were briefly inactive (for example
+-- while a player was still being moved there), so put missing ones back.
+local timer = 0
+core.register_globalstep(function(dtime)
+	timer = timer + dtime
+	if timer < 1 then
+		return
+	end
+	timer = 0
+	local checked = {}
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = smolrunner.nav.state(player)
+		local place = state and state.place
+		if place and not checked[place] then
+			checked[place] = true
+			if place.pending == 0 and not is_standing(place) then
+				spawn_objects(place)
+			end
+		end
+	end
+end)

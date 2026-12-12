@@ -1,0 +1,101 @@
+-- Run with: luajit tests/test_layout.lua
+local dir = arg[0]:match("^(.*)/[^/]*$") or "."
+local layout = dofile(dir .. "/../games/smolrunner/mods/smolrunner/layout.lua")
+
+local function link(s) return {t = "link", s = s, url = "gopher://h/1/" .. s, icon = "menu"} end
+local function text(s, t) return {t = t or "pre", s = s} end
+
+-- Text before the first link is the banner; later text becomes info exhibits.
+local page = {url = "gopher://h/", lines = {
+	text("Welcome"), link("a"), text("-----"), text("  Section   two "), text("***** x *****"), link("b"),
+	text("intro"), text("Heading", "h2"), link("c"), text(""), text("Привет"),
+}}
+local e = layout.exhibits(page)
+assert(#e == 6)
+assert(e[1].name == "a" and e[1].number == 1)
+assert(e[2].icon == "info" and e[2].name == "Section two x" and e[2].line == 3 and not e[2].number)
+assert(e[3].number == 2)
+assert(e[4].name == "Heading")
+assert(e[6].name == "Привет")
+
+-- Long pages are split without losing or repeating anything.
+local long = {url = "gopher://h/", lines = {}}
+for i = 1, 301 do long.lines[i] = link("n" .. i) end
+local seen, part = 0, 1
+while part do
+	local next_part
+	for _, x in ipairs(layout.exhibits(long, part)) do
+		if x.icon == "more" then
+			next_part = x.part
+		else
+			seen = seen + 1
+			assert(x.name == "n" .. seen)
+		end
+	end
+	part = next_part
+end
+assert(seen == 301)
+
+-- Nothing overlaps, everything stands on the tier it thinks it does, and the
+-- arena stays inside its plot.
+for n = 1, layout.MAX_EXHIBITS + 1 do
+	local places, rings = layout.places(n)
+	assert(#places == n)
+	assert(layout.ring_radius(rings) + 3 < 70)
+	for i, p in ipairs(places) do
+		local r = math.sqrt(p.x ^ 2 + p.z ^ 2)
+		assert(layout.ring_at(r) == p.ring)
+		for j = 1, i - 1 do
+			local q = places[j]
+			local d = math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2)
+			assert(d > 5, ("%d: %d and %d are %.2f apart"):format(n, i, j, d))
+		end
+	end
+end
+assert(layout.places(3)[1].x < 0 and layout.places(3)[3].x > 0)
+
+-- The kiosk stands in the middle, so nothing may stand straight ahead of it.
+for n = 1, layout.MAX_EXHIBITS + 1 do
+	for i, p in ipairs(layout.places(n)) do
+		local a = math.abs((p.angle + math.pi) % (2 * math.pi) - math.pi)
+		assert(a > 0.05, ("%d: item %d stands straight ahead"):format(n, i))
+	end
+end
+assert(layout.places(1)[1].angle > 0)
+assert(layout.places(2)[1].angle < 0 and layout.places(2)[2].angle > 0)
+
+-- Search results wind outwards: nearest first, no overlap, on the tier the
+-- floor of their node is built on, and inside the plot.
+for n = 1, layout.MAX_EXHIBITS + 1 do
+	local places, rings = layout.spiral(n)
+	assert(#places == n)
+	assert(layout.ring_radius(rings) + 3 < 70)
+	local last = 0
+	for i, p in ipairs(places) do
+		local r = math.sqrt(p.x ^ 2 + p.z ^ 2)
+		assert(r >= last - 1e-9 and r >= layout.FIRST_RADIUS - 1e-9)
+		last = r
+		assert(p.ring == layout.ring_at(math.sqrt(math.floor(p.x + 0.5) ^ 2 + math.floor(p.z + 0.5) ^ 2)))
+		assert(p.ring <= rings and r < layout.ring_radius(rings) + 3.5)
+		for j = 1, i - 1 do
+			local q = places[j]
+			local d = math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2)
+			assert(d > 5, ("%d: %d and %d are %.2f apart"):format(n, i, j, d))
+		end
+	end
+end
+local first = layout.spiral(1)[1]
+assert(math.abs(first.angle) < 0.5 and math.abs(math.sqrt(first.x ^ 2 + first.z ^ 2) - layout.FIRST_RADIUS) < 1)
+print("layout: ok")
+
+-- Every search result has floor around it: none stands on the island's rim.
+for n = 1, layout.MAX_EXHIBITS + 1 do
+	local places, rings = layout.spiral(n)
+	local radius = layout.ring_radius(rings) + 3
+	assert(radius < 48, "no room left for a bridge")
+	for i, p in ipairs(places) do
+		local d = math.sqrt(math.floor(p.x + 0.5) ^ 2 + math.floor(p.z + 0.5) ^ 2)
+		assert(d <= radius - 2, ("spiral %d: result %d is too close to the edge"):format(n, i))
+	end
+end
+print("spiral edge: ok")

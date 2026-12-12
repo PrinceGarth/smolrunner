@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Regenerate every texture of the game (needs Pillow; only for developers).
+
+Usage: make_textures.py path/to/Cousine-Bold.ttf
+Cousine (Apache License 2.0) ships with Luanti in share/luanti/fonts.
+"""
+import colorsys
+import sys
+import unicodedata
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+OUT = Path(__file__).parent.parent / "games/smolrunner/mods/smolrunner/textures"
+GLYPH_W, GLYPH_H = 12, 22
+
+ICONS = {}
+
+
+def icon(fn):
+    ICONS[fn.__name__] = fn
+    return fn
+
+
+@icon
+def menu(d):
+    d.rectangle((1, 3, 6, 5), "#d99a26")
+    d.rectangle((1, 5, 14, 13), "#f2b63c")
+    d.rectangle((1, 7, 14, 7), "#ffd878")
+    d.rectangle((1, 13, 14, 13), "#b87a18")
+
+
+@icon
+def text(d):
+    d.rectangle((3, 1, 12, 14), "#f4f1e6")
+    d.rectangle((10, 1, 12, 3), "#c9c4b0")
+    for y in (4, 6, 8, 10, 12):
+        d.line((5, y, 10 if y != 12 else 8, y), "#4a5a78")
+
+
+@icon
+def search(d):
+    d.ellipse((1, 1, 10, 10), "#3a4a60")
+    d.ellipse((3, 3, 8, 8), "#9fe0ff")
+    d.line((4, 4, 5, 4), "#ffffff")
+    d.line((10, 10, 14, 14), "#d0702c", 3)
+
+
+@icon
+def image(d):
+    d.rectangle((0, 2, 15, 13), "#9a6434")
+    d.rectangle((2, 4, 13, 11), "#86cdf2")
+    d.polygon([(2, 11), (6, 6), (10, 11)], "#3f9c52")
+    d.polygon([(8, 11), (11, 8), (13, 11)], "#2d7a3e")
+    d.rectangle((10, 5, 11, 6), "#ffe46b")
+
+
+@icon
+def sound(d):
+    d.rectangle((5, 2, 13, 4), "#c77dff")
+    d.rectangle((5, 2, 6, 11), "#c77dff")
+    d.rectangle((12, 2, 13, 10), "#c77dff")
+    d.ellipse((2, 10, 6, 14), "#e0b3ff")
+    d.ellipse((9, 9, 13, 13), "#e0b3ff")
+
+
+@icon
+def binary(d):
+    d.rectangle((1, 1, 14, 14), "#4c6fa8")
+    d.rectangle((4, 1, 11, 5), "#c3ccd8")
+    d.rectangle((8, 2, 9, 4), "#33435e")
+    d.rectangle((3, 8, 12, 14), "#eef1f5")
+    d.line((5, 10, 10, 10), "#8c97a8")
+    d.line((5, 12, 10, 12), "#8c97a8")
+
+
+@icon
+def web(d):
+    d.ellipse((1, 1, 14, 14), "#2f7fd0")
+    d.polygon([(3, 4), (7, 2), (8, 5), (5, 8), (3, 7)], "#58c46a")
+    d.polygon([(8, 8), (12, 7), (12, 10), (9, 13)], "#58c46a")
+
+
+@icon
+def telnet(d):
+    d.rectangle((1, 2, 14, 12), "#8b9099")
+    d.rectangle((3, 4, 12, 10), "#0c1f12")
+    d.line((4, 5, 6, 7), "#5dff8a")
+    d.line((6, 7, 4, 9), "#5dff8a")
+    d.line((8, 9, 10, 9), "#5dff8a")
+    d.rectangle((5, 13, 10, 14), "#6a6f78")
+
+
+@icon
+def error(d):
+    d.line((3, 3, 12, 12), "#f0443c", 4)
+    d.line((12, 3, 3, 12), "#f0443c", 4)
+
+
+@icon
+def capsule(d):
+    d.ellipse((4, 0, 11, 8), "#f4f4fa")
+    d.rectangle((4, 4, 11, 11), "#f4f4fa")
+    d.rectangle((6, 4, 9, 7), "#42b8e8")
+    d.polygon([(4, 8), (1, 12), (4, 12)], "#e2553f")
+    d.polygon([(11, 8), (14, 12), (11, 12)], "#e2553f")
+    d.rectangle((6, 12, 9, 13), "#ffb02e")
+    d.rectangle((7, 14, 8, 15), "#ff7a1a")
+
+
+@icon
+def more(d):
+    d.polygon([(1, 5), (8, 5), (8, 1), (15, 8), (8, 14), (8, 10), (1, 10)], "#6fe39a")
+
+
+@icon
+def page(d):
+    d.polygon([(0, 3), (7, 5), (7, 14), (0, 12)], "#f4f1e6")
+    d.polygon([(15, 3), (8, 5), (8, 14), (15, 12)], "#e3dfcf")
+    for y in (6, 8, 10):
+        d.line((2, y, 5, y + 1), "#4a5a78")
+        d.line((10, y + 1, 13, y), "#4a5a78")
+
+
+@icon
+def back(d):
+    d.polygon([(14, 5), (7, 5), (7, 1), (0, 8), (7, 14), (7, 10), (14, 10)], "#8fc7ff")
+
+
+@icon
+def forward(d):
+    d.polygon([(1, 5), (8, 5), (8, 1), (15, 8), (8, 14), (8, 10), (1, 10)], "#8fc7ff")
+
+
+@icon
+def up(d):
+    d.polygon([(5, 15), (5, 8), (1, 8), (8, 0), (14, 8), (10, 8), (10, 15)], "#ffd878")
+
+
+@icon
+def home(d):
+    d.polygon([(0, 8), (8, 1), (15, 8)], "#d9534a")
+    d.rectangle((3, 8, 12, 14), "#f1e3c6")
+    d.rectangle((7, 10, 9, 14), "#7a4a24")
+
+
+@icon
+def address(d):
+    d.rectangle((0, 4, 15, 11), "#f4f4fa")
+    d.rectangle((1, 5, 14, 10), "#1c2740")
+    d.line((3, 6, 3, 9), "#9fe0ff")
+    for x in (6, 9, 12):
+        d.point((x, 9), "#9fe0ff")
+
+
+@icon
+def bookmark(d):
+    d.polygon([(3, 0), (12, 0), (12, 15), (8, 11), (7, 11), (3, 15)], "#ff6f91")
+    d.line((5, 2, 5, 9), "#ffb3c4")
+
+
+@icon
+def bookmarks(d):
+    d.rectangle((0, 0, 15, 15), "#7a4a24")
+    d.rectangle((1, 1, 14, 6), "#3a2416")
+    d.rectangle((1, 9, 14, 14), "#3a2416")
+    for x, top, colour in ((2, 2, "#ff6f91"), (5, 1, "#8fc7ff"), (8, 3, "#ffd878"), (11, 2, "#6fe39a")):
+        d.rectangle((x, top, x + 1, 6), colour)
+        d.rectangle((13 - x, top + 8, 14 - x, 14), colour)
+
+
+def wanted(code):
+    if not 0x21 <= code <= 0x2122 or unicodedata.category(chr(code))[0] in "CZM":
+        return False
+    return (code <= 0x17F or 0x386 <= code <= 0x3CE or 0x400 <= code <= 0x45F
+            or code in (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122))
+
+
+def glyphs(font_path):
+    font = ImageFont.truetype(font_path, 19)
+    ascent, descent = font.getmetrics()
+    top = (GLYPH_H - ascent - descent) // 2
+    for code in filter(wanted, range(0x2123)):
+        img = Image.new("L", (GLYPH_W, GLYPH_H))
+        ImageDraw.Draw(img).text((0, top), chr(code), 255, font)
+        white = Image.new("L", img.size, 255)
+        Image.merge("LA", (white, img)).save(OUT / f"smolrunner_u{code:04x}.png", optimize=True)
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, draw in ICONS.items():
+        img = Image.new("RGBA", (16, 16))
+        draw(ImageDraw.Draw(img))
+        img.save(OUT / f"smolrunner_icon_{name}.png")
+
+    # 32 site colours, repeated to fill the 256 entries of a node palette.
+    pal = Image.new("RGB", (16, 16))
+    for i in range(256):
+        r, g, b = colorsys.hls_to_rgb((i % 32) / 32, 0.62, 0.55)
+        pal.putpixel((i % 16, i // 16), (round(r * 255), round(g * 255), round(b * 255)))
+    pal.save(OUT / "smolrunner_palette.png")
+
+    def tile(name, base, edge, inner=None):
+        img = Image.new("L", (16, 16), base)
+        d = ImageDraw.Draw(img)
+        d.rectangle((0, 0, 15, 15), outline=edge)
+        if inner:
+            d.rectangle((3, 3, 12, 12), outline=inner)
+        img.save(OUT / f"smolrunner_{name}.png")
+    tile("floor", 52, 78)
+    tile("wall", 84, 60)
+    tile("trim", 185, 215)
+    tile("pedestal", 150, 200, 110)
+
+    g = Image.new("RGBA", (32, 48))
+    d = ImageDraw.Draw(g)
+    d.ellipse((6, 2, 11, 8), "#8a5a30")
+    d.ellipse((20, 2, 25, 8), "#8a5a30")
+    d.ellipse((5, 3, 26, 46), "#a8713f")
+    d.ellipse((10, 20, 21, 44), "#e0bd8c")
+    d.ellipse((8, 9, 14, 16), "#ffffff")
+    d.ellipse((17, 9, 23, 16), "#ffffff")
+    d.rectangle((11, 12, 12, 14), "#101010")
+    d.rectangle((19, 12, 20, 14), "#101010")
+    d.ellipse((13, 16, 18, 19), "#3a2416")
+    d.rectangle((14, 20, 17, 23), "#ffffff")
+    d.ellipse((3, 43, 13, 47), "#6e4523")
+    d.ellipse((18, 43, 28, 47), "#6e4523")
+    g.save(OUT / "smolrunner_gopher.png")
+    g.crop((2, 0, 30, 28)).resize((224, 224), Image.NEAREST).save(OUT.parents[2] / "menu/icon.png")
+    if len(sys.argv) > 1:
+        glyphs(sys.argv[1])
+
+
+if __name__ == "__main__":
+    main()

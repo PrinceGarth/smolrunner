@@ -1,0 +1,238 @@
+-- All windows: page text, pictures, questions, errors, and the panel that
+-- opens with the inventory key.
+local home = smolrunner.home
+local esc = core.formspec_escape
+
+local reader = {}
+smolrunner.reader = reader
+
+local FORM = "smolrunner:form"
+local LINES_PER_PAGE = 250
+local MAX_PICTURE_W, MAX_PICTURE_H = 20, 11
+
+local forms = {}  -- player name -> what the open window shows
+
+core.register_on_leaveplayer(function(player)
+	forms[player:get_player_name()] = nil
+end)
+
+local function show(name, form, spec)
+	forms[name] = form
+	core.show_formspec(name, FORM, "formspec_version[6]" .. spec)
+end
+
+function reader.close(name)
+	forms[name] = nil
+	core.close_formspec(name, FORM)
+end
+
+local NBSP = "\194\160"
+
+-- Text for a hypertext element. Runs of spaces are kept, for ASCII art.
+local function markup(s)
+	s = s:gsub("[\\<>]", "\\%0")
+	s = s:gsub("^ +", function(m) return NBSP:rep(#m) end)
+	return (s:gsub("  +", function(m) return NBSP:rep(#m) end))
+end
+
+local HEADINGS = {h1 = 1.6, h2 = 1.3, h3 = 1.12}
+local STYLES = {
+	text = "%s",
+	list = "  • %s",
+	quote = "<style color=#a9c7a0><i>  | %s</i></style>",
+}
+
+-- The engine puts a gap after every paragraph, which tears ASCII art apart.
+-- So monospaced lines share one paragraph: each is padded with hard spaces to
+-- more than half the width of the window, which makes the next one wrap.
+local COLUMNS, PADDED = 94, 60
+
+local function mono(line, number)
+	local length = select(2, line.s:gsub("[^\128-\191]", ""))
+	local fits = length <= COLUMNS - 4
+	local text = markup(line.s)
+	if fits then
+		-- The padding has to be inside the link, or it would wrap on its own.
+		text = text:gsub(" ", NBSP) .. NBSP:rep(PADDED - length)
+	end
+	if line.t == "link" then
+		text = ("<action name=l%d>%s</action>"):format(number, text)
+	end
+	return "<mono>" .. text .. "</mono>", fits
+end
+
+-- Font size at which COLUMNS characters fill the text area.
+local function font_size(name)
+	local info = core.get_player_window_information(name)
+	if not info then
+		return 16
+	end
+	local unit = 0.9 * math.min(info.size.y / 13.5, info.size.x / 21, info.size.y / info.max_formspec_size.y)
+	return math.max(8, math.floor(unit / 3 / info.real_gui_scaling))
+end
+
+function reader.page(name, page, number)
+	local pages = math.max(1, math.ceil(#page.lines / LINES_PER_PAGE))
+	number = math.max(1, math.min(number or 1, pages))
+	local size = font_size(name)
+	local out = {("<global size=%d color=#e4e8f2 background=#0b1226 margin=12>"):format(size),
+		"<tag name=action color=#8fc7ff hovercolor=#ffffff>"}
+	for i = (number - 1) * LINES_PER_PAGE + 1, math.min(#page.lines, number * LINES_PER_PAGE) do
+		local line, following = page.lines[i], page.lines[i + 1]
+		if line.t == "pre" or page.format == "menu" then
+			local text, fits = mono(line, i)
+			local joined = fits and following and (following.t == "pre" or page.format == "menu")
+			out[#out + 1] = text .. (joined and " " or "\n")
+		elseif line.t == "link" then
+			out[#out + 1] = ("<action name=l%d>%s</action>\n"):format(i, markup(line.s))
+		elseif HEADINGS[line.t] then
+			out[#out + 1] = ("<style size=%d color=#ffd878><b>%s</b></style>\n"):format(
+				size * HEADINGS[line.t], markup(line.s))
+		else
+			out[#out + 1] = STYLES[line.t]:format(markup(line.s)) .. "\n"
+		end
+	end
+	local spec = {
+		"size[21,13.5]",
+		("label[0.4,0.5;%s]"):format(esc(page.title)),
+		("style_type[label;textcolor=#8c9ab8]label[0.4,0.95;%s]"):format(esc(page.url)),
+		("hypertext[0.3,1.3;20.4,11;body;%s]"):format(esc(table.concat(out))),
+		"button_exit[18.2,12.5;2.5,0.8;quit;Close]",
+	}
+	if pages > 1 then
+		spec[#spec + 1] = ("button[0.3,12.5;2.5,0.8;prev;Previous]label[3.1,12.9;Page %d of %d]button[6,12.5;2.5,0.8;next;Next]")
+			:format(number, pages)
+	end
+	show(name, {page = page, number = number}, table.concat(spec))
+end
+
+function reader.page_at_line(name, page, line)
+	reader.page(name, page, math.ceil((line or 1) / LINES_PER_PAGE))
+end
+
+function reader.image(name, page, texture)
+	local scale = math.min(MAX_PICTURE_W / page.w, MAX_PICTURE_H / page.h)
+	local w, h = page.w * scale, page.h * scale
+	local width = math.max(w + 1, 8)
+	show(name, {}, ("size[%f,%f]label[0.5,0.5;%s]image[%f,1;%f,%f;%s]button_exit[%f,%f;2.5,0.8;quit;Close]")
+		:format(width, h + 2.2, esc(page.title), (width - w) / 2, w, h, esc(texture), width - 3, h + 1.2))
+end
+
+function reader.input(name, page)
+	local field = page.secret and "box[0.5,1.4;11,0.9;#26345a]pwdfield[0.5,1.4;11,0.9;answer;%s]" or "box[0.5,1.4;11,0.9;#26345a]field[0.5,1.4;11,0.9;answer;%s;]"
+	show(name, {input = page}, "size[12,3.8]set_focus[answer]" .. field:format(esc(page.prompt))
+		.. "button_exit[0.5,2.6;3,0.8;send;Send]button_exit[8.5,2.6;3,0.8;quit;Cancel]")
+end
+
+function reader.address(name, current)
+	show(name, {address = true}, ("size[14,3.8]set_focus[address]box[0.5,1.4;13,0.9;#26345a]field[0.5,1.4;13,0.9;address;Gopher, Gemini or Nex address;%s]")
+		:format(esc(current or ""))
+		.. "button_exit[0.5,2.6;3,0.8;go;Go]button_exit[10.5,2.6;3,0.8;quit;Cancel]")
+end
+
+function reader.external(name, page)
+	local web = page.url:find("^https?://%S+$")
+	show(name, {}, "size[14,5.2]"
+		.. ("label[0.5,0.6;%s]"):format(esc(page.title))
+		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(web and "This link leads to the web."
+			or "This kind of link cannot be shown here. Copy its address to open it in another program.")
+		.. ("box[0.5,2.7;13,0.9;#26345a]field[0.5,2.7;13,0.9;copy;Address;%s]"):format(esc(page.url))
+		.. (web and ("button_url[0.5,4;4.5,0.8;web;Open in web browser;%s]"):format(esc(page.url)) or "")
+		.. "button_exit[10.5,4;3,0.8;quit;Close]")
+end
+
+function reader.error(name, page, retry)
+	show(name, {failed = page, retry = retry}, "size[14,5.4]label[0.5,0.6;Could not open this address]"
+		.. ("textarea[0.5,1.1;13,2.9;;;%s]"):format(esc((page.url or "") .. "\n\n" .. (page.message or "Unknown error")))
+		.. (page.code == "cert" and "button_exit[0.5,4.2;6,0.8;trust;Trust the new certificate]"
+			or "button_exit[0.5,4.2;3,0.8;again;Try again]")
+		.. "button_exit[10.5,4.2;3,0.8;quit;Close]")
+end
+
+-- The panel behind the inventory key.
+function reader.update_panel(player)
+	local name = player:get_player_name()
+	local state = smolrunner.nav.state(player)
+	local here = state.history[state.index]
+	local marks, marked = {}, false
+	for i, mark in ipairs(home.bookmarks(name)) do
+		marks[i] = esc(mark.title .. "  " .. mark.url)
+		marked = marked or (here and mark.url == here.url)
+	end
+	local past = {}
+	for i, entry in ipairs(state.history) do
+		local part = entry.part > 1 and (" (part %d)"):format(entry.part) or ""
+		past[i] = esc(entry.title .. part .. "  " .. entry.url)
+	end
+	player:set_inventory_formspec(table.concat({
+		"formspec_version[6]size[18,11.5]",
+		("box[0.5,0.9;13,0.9;#26345a]field[0.5,0.9;13,0.9;address;Address;%s]"):format(esc(here and here.url or "")),
+		"button_exit[13.8,0.9;1.8,0.9;go;Go]button_exit[15.7,0.9;1.8,0.9;reload;Reload]",
+		"button_exit[0.5,2.2;2.6,0.8;back;Back]button_exit[3.3,2.2;2.6,0.8;forward;Forward]",
+		"button_exit[6.1,2.2;2.6,0.8;up;Up]button_exit[8.9,2.2;2.6,0.8;home;Home]",
+		"button[11.7,2.2;2.6,0.8;read;Read]",
+		("button[14.5,2.2;3,0.8;bookmark;%s]"):format(marked and "Unbookmark" or "Bookmark"),
+		"label[0.5,3.6;Bookmarks (double-click to open)]",
+		("textlist[0.5,3.9;8.3,7.1;marks;%s;0]"):format(table.concat(marks, ",")),
+		"label[9.2,3.6;History (double-click to open)]",
+		("textlist[9.2,3.9;8.3,7.1;history;%s;%d]"):format(table.concat(past, ","), state.index),
+	}))
+end
+
+local function panel_fields(player, fields)
+	local nav, name = smolrunner.nav, player:get_player_name()
+	local function picked(field)
+		local event = core.explode_textlist_event(fields[field] or "")
+		return event.type == "DCL" and event.index
+	end
+	local mark, past = picked("marks"), picked("history")
+	if mark and home.bookmarks(name)[mark] then
+		core.close_formspec(name, "")
+		nav.open(player, home.bookmarks(name)[mark].url)
+	elseif past then
+		core.close_formspec(name, "")
+		nav.go_to_history(player, past)
+	elseif fields.go or fields.key_enter_field == "address" then
+		nav.open(player, fields.address or "")
+	else
+		for _, action in ipairs({"back", "forward", "up", "home", "reload", "read", "bookmark"}) do
+			if fields[action] then
+				return nav[action](player)
+			end
+		end
+	end
+end
+
+core.register_on_player_receive_fields(function(player, formname, fields)
+	if formname == "" then
+		panel_fields(player, fields)
+		return true
+	elseif formname ~= FORM then
+		return
+	end
+	local nav, name = smolrunner.nav, player:get_player_name()
+	local form = forms[name]
+	if not form then
+		return true
+	end
+	local link = tonumber((fields.body or ""):match("^action:l(%d+)$"))
+	if link and form.page and form.page.lines[link] and form.page.lines[link].url then
+		local line = form.page.lines[link]
+		reader.close(name)
+		nav.open(player, line.url, {title = line.s})
+	elseif fields.prev or fields.next then
+		reader.page(name, form.page, form.number + (fields.next and 1 or -1))
+	elseif form.input and (fields.send or fields.key_enter_field == "answer") then
+		forms[name] = nil
+		nav.open(player, form.input.url, {query = fields.answer or ""})
+	elseif form.address and (fields.go or fields.key_enter_field == "address") then
+		forms[name] = nil
+		nav.open(player, fields.address or "")
+	elseif form.failed and (fields.again or fields.trust) then
+		forms[name] = nil
+		form.retry(fields.trust and form.failed.fingerprint or nil)
+	elseif fields.quit then
+		forms[name] = nil
+	end
+	return true
+end)

@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""smolrunner: walk the small net in 3D. Starts the network helper plus Luanti with everything set up.
+
+Nothing is installed into your normal Luanti profile. The world, bookmarks and
+settings of smolrunner live in their own folder (see --data).
+"""
+import argparse
+import os
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+FLATPAK_ID = "org.luanti.luanti"
+WORLD_MT = """gameid = smolrunner
+world_name = smolrunner
+backend = dummy
+player_backend = sqlite3
+auth_backend = sqlite3
+mod_storage_backend = sqlite3
+"""
+
+
+def carry_over(old, new):
+    """Copy what was saved when this program was called gophervr; the original stays."""
+    if new.exists() or not old.is_dir():
+        return
+    # Built under another name first, so that an interrupted copy is never used.
+    with tempfile.TemporaryDirectory(prefix=".smolrunner-", dir=new.parent) as tmp:
+        copy = Path(tmp, "data")
+        shutil.copytree(old, copy)
+        copy.chmod(0o700)
+        for name, change in (
+            ("world/world.mt", lambda line: line.replace("gophervr", "smolrunner")),
+            ("luanti.conf", lambda line: "" if line.startswith("gophervr_") else line),
+        ):
+            path = copy / name
+            if path.exists():
+                lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+                path.write_text("".join(map(change, lines)), encoding="utf-8")
+        storage = copy / "world/mod_storage.sqlite"
+        if storage.exists():
+            with closing(sqlite3.connect(storage)) as db, db:
+                db.execute("UPDATE entries SET modname = 'smolrunner' WHERE modname = 'gophervr'")
+        copy.rename(new)
+    print(f"Copied your bookmarks and settings from {old} to {new}. The old folder is no longer used.")
+
+
+def sandbox_command(state):
+    """bubblewrap arguments that leave the helper almost nothing but the network.
+
+    It sees the system's programs and libraries, its own code (read-only) and
+    the state folder. It does not see the home folder, the rest of the data
+    folder, other processes, or the sockets of the desktop session.
+    """
+    command = ["bwrap", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns",
+               "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
+               "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8",
+               "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for name in ("bin", "lib", "lib64"):
+        path = Path("/", name)
+        if path.is_symlink():
+            command += ["--symlink", os.readlink(path), str(path)]
+        elif path.exists():
+            command += ["--ro-bind", str(path), str(path)]
+    # Name lookup, TLS settings and library loading. Links are resolved because
+    # their targets (such as /run/systemd) do not exist in the sandbox.
+    for name in ("resolv.conf", "hosts", "nsswitch.conf", "gai.conf", "ssl", "pki/tls", "crypto-policies",
+                 "ld.so.cache", "ld.so.preload"):
+        path = Path("/etc", name)
+        if path.exists():
+            command += ["--ro-bind", str(path.resolve()), str(path)]
+    return command + ["--ro-bind", str(ROOT / "helper"), "/helper", "--bind", str(state), "/state",
+                      "--chdir", "/", "/usr/bin/python3", "-I", "-B", "/helper/main.py", "--state", "/state"]
+
+
+def start_helper(state, token, block_private, sandboxed):
+    """Start the helper and return (process, port)."""
+    if not sandboxed:
+        print("WARNING: the network helper runs WITHOUT a sandbox.", file=sys.stderr)
+        command = [sys.executable, "-I", "-B", str(ROOT / "helper/main.py"), "--state", str(state)]
+    elif shutil.which("bwrap"):
+        command = sandbox_command(state)
+    else:
+        sys.exit("bubblewrap (bwrap) was not found. It is needed to run the network helper in a sandbox. "
+                 "Install the package bubblewrap, or accept the risk with --no-helper-sandbox.")
+    if block_private:
+        command.append("--block-private")
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        process.stdin.write(token + "\n")
+        process.stdin.flush()
+    except BrokenPipeError:
+        pass  # it died early; the missing port below reports that
+    port = process.stdout.readline().strip()
+    if not port.isdigit():
+        process.kill()
+        sys.exit("The network helper could not be started"
+                 + (" in its sandbox" if sandboxed else "") + "; see the message above.")
+    return process, int(port)
+
+
+def engine_command(data, override):
+    """The command that runs Luanti, and the environment it needs."""
+    # A proxy configured for the desktop must not see requests to the helper.
+    no_proxy = ",".join(filter(None, [os.environ.get("no_proxy") or os.environ.get("NO_PROXY"), "127.0.0.1"]))
+    env = {"LUANTI_GAME_PATH": str(ROOT / "games"), "no_proxy": no_proxy, "NO_PROXY": no_proxy}
+    if override:
+        return [override], env
+    for name in ("luanti", "minetest"):
+        if shutil.which(name):
+            return [name], env
+    if shutil.which("flatpak") and subprocess.run(
+            ["flatpak", "info", FLATPAK_ID], capture_output=True).returncode == 0:
+        return ["flatpak", "run", f"--filesystem={ROOT}:ro", f"--filesystem={data}",
+                *(f"--env={k}={v}" for k, v in env.items()), FLATPAK_ID], {}
+    sys.exit("Luanti was not found. Install it from your distribution or from Flathub "
+             f"(flatpak install flathub {FLATPAK_ID}), or pass --engine.")
+
+
+# Starting values that make distant labels readable; players can change them.
+FIRST_RUN = ["mip_map = true", "anisotropic_filter = true", "antialiasing = fsaa", "fsaa = 4"]
+
+
+def update_config(path, values):
+    """Set our keys and keep everything the player changed in the game."""
+    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else FIRST_RUN
+    kept = [line for line in old if line.partition("=")[0].strip() not in values]
+    text = "\n".join(kept + [f"{k} = {v}" for k, v in values.items()]) + "\n"
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def main():
+    default_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "smolrunner"
+    ap = argparse.ArgumentParser(description="Walk the small net in 3D: Gopher, Gemini and Nex in Luanti.")
+    ap.add_argument("--server", action="store_true",
+                    help="run a server that others can join instead of opening a window")
+    ap.add_argument("--port", type=int, default=30000, help="port of the server (default: %(default)s)")
+    ap.add_argument("--data", type=Path, default=default_data, help="where to keep the world and settings")
+    ap.add_argument("--engine", help="path of the Luanti program to use")
+    ap.add_argument("--allow-private", action="store_true",
+                    help="with --server: let players open addresses on your local network")
+    ap.add_argument("--no-helper-sandbox", action="store_true",
+                    help="run the network helper with all your permissions (not recommended)")
+    args = ap.parse_args()
+
+    data = args.data.expanduser().resolve()
+    if data == default_data.resolve():
+        carry_over(data.with_name("gophervr"), data)
+    world = data / "world"
+    world.mkdir(parents=True, exist_ok=True)
+    # Luanti rewrites its config, which holds the token, readable for everyone.
+    data.chmod(0o700)
+    if not (world / "world.mt").exists():
+        (world / "world.mt").write_text(WORLD_MT, encoding="utf-8")
+
+    state = data / "helper"
+    state.mkdir(exist_ok=True)
+    command, env = engine_command(data, args.engine)
+    token = secrets.token_urlsafe(24)
+    helper, port = start_helper(state, token, args.server and not args.allow_private, not args.no_helper_sandbox)
+
+    config = data / "luanti.conf"
+    update_config(config, {
+        "secure.http_mods": "smolrunner",
+        "smolrunner_helper_url": f"http://127.0.0.1:{port}",
+        "smolrunner_token": token,
+        # Luanti saves these; a leftover name or address would turn the next
+        # private game into a hosted or remote one.
+        "name": "",
+        "address": "",
+    })
+    command += ["--config", str(config), "--world", str(world), "--gameid", "smolrunner"]
+    if args.server:
+        command += ["--server", "--port", str(args.port)]
+    else:
+        # Naming the player would make Luanti host an open server instead.
+        command += ["--go"]
+    try:
+        return subprocess.run(command, env={**os.environ, **env}).returncode
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        helper.kill()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
