@@ -41,6 +41,12 @@ assert(name_of("here", "http://h/a.html", "a.html (picture: b.gif)") == "a.html 
 assert(#name_of("here", "http://h/" .. ("a"):rep(300)) < 60)
 assert(layout.hint("gopher://h/1/docs/") == "docs" and layout.hint("http://h.org/") == "h.org")
 
+assert(name_of("...", "http://h/phlog/") == "... (phlog)" and name_of("<<", "http://h/1.html") == "<< (1.html)")
+assert(name_of("日本語", "http://h/ja") == "日本語")
+
+-- Pictures made of characters are not text.
+assert(#layout.exhibits({url = "gopher://h/", lines = {link("a"), text("▔▀▜██ ║═╗ ░▒▓"), link("b")}}) == 2)
+
 -- Sometimes only the big first letter of a name is the link.
 local function first_names(...)
 	local names = {}

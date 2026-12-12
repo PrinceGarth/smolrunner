@@ -11,8 +11,9 @@ layout.TIER = 2           -- each ring stands this much higher than the last
 local MAX_ANGLE = math.rad(30)
 
 local function has_words(s)
-	-- Any letter or digit, including non-ASCII ones; skips rulers like "-----".
-	return s:find("[%w\128-\255]") ~= nil
+	-- Any letter or digit, including non-ASCII ones; skips rulers like "-----"
+	-- and the lines, blocks and shapes (U+2500 to U+25FF) that pictures are made of.
+	return s:gsub("\226[\148-\151][\128-\191]", ""):find("[%w\128-\255]") ~= nil
 end
 
 local function squeeze(s)
@@ -40,7 +41,7 @@ local function links_of(line)
 end
 
 -- Names that only make sense in their sentence.
-local VAGUE = {}
+local VAGUE = {[""] = true}  -- nothing but signs, like ".."
 for name in ("here|click here|click|this|this page|this link|this site|link|more|read more|see more|go|go here|"
 		.. "look here|see here|over here|right here|hier|ici"):gmatch("[^|]+") do
 	VAGUE[name] = true
