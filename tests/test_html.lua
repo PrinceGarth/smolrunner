@@ -144,4 +144,53 @@ end
 same(html.plain("a\tb\r\nc\27[31md\n\n")[1].s, "a       b")
 same(html.plain("a\tb\r\nc\27[31md\n\n")[2].s, "cd")
 same(#html.plain("a\tb\r\nc\27[31md\n\n"), 2)
+
+-- Addresses with schemes that the game cannot open are no links, and no errors.
+same(links('<img src="chrome-extension://abc/x.png"><iframe src="ms-app://x/y"></iframe>'
+	.. '<a href="x"><img src="svn+ssh://h/a"></a><a href="javascript://%0ax()">j</a>'), "")
+-- Indented links are still nothing but links.
+same(links("<h1>Hi</h1>&nbsp;&nbsp;<a href=a>Home</a><br>&nbsp;<b>&nbsp;</b> <a href=b>&nbsp;News</a>"),
+	"Home>http://h/a/a>web|News>http://h/a/b>web")
+same(html.parse("&nbsp;&nbsp;<a href=a>Home</a>", B).lines[1].t, "link")
+same(show("<p>&nbsp;<b> a</b>"), "text:a")
+same(show("<pre>  <b>a</b></pre>"), "pre:  a")
+-- Links that are only a query belong to the page itself, whatever its folder is.
+same(links('<a href="?page=2">n</a>', "http://h/search?q=a"), "n>http://h/search?page=2>web")
+same(links('<base href="/z/"><a href="?page=2">n</a>', "http://h/search?q=a"), "n>http://h/z/?page=2>web")
+-- Entities without a semicolon
+same(show("&copy1998 caf&eacute b&nbspx it&#8217s &#xE9; &notin; &notit; &AMP &alpha x"),
+	"text:\194\1691998 caf\195\169 b x it\226\128\153s \195\169 \226\136\137 \194\172it; &AMP &alpha x")
+same(links('<a href="?a=1&copy1=2&eacute=3">x</a>'), "x>http://h/a/b.html?a=1&copy1=2&eacute=3>web")
+-- What stands in for a plugin is there to be read.
+same(links('<object data="a.swf"><param name=x><p>No Flash: <a href=m.html>menu</a></object>'), "menu>http://h/a/m.html>web")
+
+-- Crafted pages that are small, or at least within the size limit
+local spaces, letters = (" "):rep(200000), ("a"):rep(200000)
+local folder = ("a"):rep(3900)
+local many = {}
+for i = 1, 200000 do
+	many[i] = "<a href=" .. i .. ">x</a>"
+end
+many = table.concat(many)
+for name, source in pairs({
+	["spaces in an address"] = '<a href="a' .. spaces .. 'b">x</a>',
+	["spaces in a refresh"] = '<meta http-equiv=refresh content="0' .. spaces .. '">',
+	["a long picture address"] = '<img src="/' .. letters .. '/b">',
+	["a long base"] = '<base href="/' .. letters .. '/">' .. many,
+	["a folder with a long name"] = '<base href="/' .. folder .. '/">' .. many,
+	["many canonical addresses"] = ('<link rel=canonical href="/' .. folder .. '/">' .. "<a href=x>x</a>"):rep(1000),
+	["the same long picture"] = '<base href="/' .. folder .. '"><img src="b/' .. folder .. '">' .. ('<img src="">'):rep(200000),
+	["many forms"] = '<base href="/' .. folder .. '/">' .. ("<form action=x>"):rep(200000),
+	["tabs"] = ("\t"):rep(1000000) .. "x",
+	["tabs in pre"] = "<pre>" .. ("\t"):rep(1000000) .. "x",
+}) do
+	collectgarbage()
+	local start = os.clock()
+	local page = html.parse(source, "http://h/")
+	assert(os.clock() - start < 5, name .. " is too slow")
+	for _, line in ipairs(page.lines) do
+		assert(#line.s < 20000000, name .. " grows too much")
+	end
+end
+assert(#html.plain(("\t"):rep(1000000) .. "x")[1].s < 1200000, "tabs grow too much")
 print("html: ok")

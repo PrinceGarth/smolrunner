@@ -8,6 +8,7 @@ end
 
 local singleplayer, allowed = true, false
 core = {
+	log = function() end,
 	urlencode = function(s) return (s:gsub("[^%w]", function(c) return ("%%%02X"):format(c:byte()) end)) end,
 	is_singleplayer = function() return singleplayer end,
 	settings = {get_bool = function(_, name, default)
@@ -105,6 +106,12 @@ requested = {}
 assert(open("http://h/").message:find("smolrunner_web_without_helper") and #requested == 0)
 allowed = true
 same(open("http://h/").kind, "page")
+
+-- An error in the reader must not reach Luanti, which would stop the game.
+local parse = smolrunner.html.parse
+smolrunner.html.parse = function() error("a bug") end
+assert(open("http://h/").kind == "error" and open("http://h/").message:find("could not be read"))
+smolrunner.html.parse = parse
 
 -- With the helper, it fetches everything and knows the final address.
 allowed = false

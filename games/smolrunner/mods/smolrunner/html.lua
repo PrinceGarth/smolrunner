@@ -100,6 +100,8 @@ end
 
 -- The named characters of HTML 4.
 local ENTITIES = {quot = 34, amp = 38, lt = 60, gt = 62, apos = 39}
+-- Old pages often leave out the semicolon after these.
+local SLOPPY = {amp = true, lt = true, gt = true, quot = true}
 do
 	local code = 160
 	for name in ([[nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn
@@ -108,7 +110,7 @@ do
 		Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml
 		aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde
 		ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml]]):gmatch("%w+") do
-		ENTITIES[name] = code
+		ENTITIES[name], SLOPPY[name] = code, true
 		code = code + 1
 	end
 	for name, value in ([[OElig 338 oelig 339 Scaron 352 scaron 353 Yuml 376 fnof 402 circ 710 tilde 732 Alpha 913
@@ -130,17 +132,27 @@ do
 		ENTITIES[name] = tonumber(value)
 	end
 end
--- Old pages often leave out the semicolon after these.
-local SLOPPY = {amp = true, lt = true, gt = true, quot = true, nbsp = true, copy = true, reg = true}
 
+-- strict is for addresses, where "&copy=1" is not a copyright sign.
 local function entities(s, strict)
 	return (s:gsub("&(#?%w+)(;?)", function(name, semicolon)
-		local code = ENTITIES[name]
-		if code then
-			return (semicolon == ";" or SLOPPY[name] and not strict) and char(code) or nil
+		if semicolon == ";" and ENTITIES[name] then
+			return char(ENTITIES[name])
 		end
-		code = tonumber(name:match("^#(%d+)$")) or tonumber(name:match("^#[xX](%x+)$") or "", 16)
-		return code and char(code)
+		local digits, rest = name:match("^#(%d+)(.*)$")
+		local code = tonumber(digits)
+		if not code then
+			digits, rest = name:match("^#[xX](%x+)(.*)$")
+			code = digits and tonumber(digits, 16)
+		end
+		for n = strict and 0 or math.min(6, #name), 2, -1 do
+			if code then
+				break
+			elseif SLOPPY[name:sub(1, n)] then
+				code, rest = ENTITIES[name:sub(1, n)], name:sub(n + 1)
+			end
+		end
+		return code and char(code) .. rest .. (rest ~= "" and semicolon or "")
 	end))
 end
 
@@ -170,6 +182,9 @@ local function length(s)
 	return select(2, s:gsub("[^\128-\191]", ""))
 end
 
+-- Beyond this column, a tab is one space, or a page of tabs would grow eightfold.
+local MAX_TAB_COLUMN = 10000
+
 -- Replaces tabs. column is how much of the line there is already.
 local function expand_tabs(s, column)
 	if not s:find("\t", 1, true) then
@@ -180,7 +195,7 @@ local function expand_tabs(s, column)
 		column = column + length(part)
 		out[#out + 1] = part
 		if tab ~= "" then
-			local width = 8 - column % 8
+			local width = column < MAX_TAB_COLUMN and 8 - column % 8 or 1
 			out[#out + 1] = (" "):rep(width)
 			column = column + width
 		end
@@ -228,7 +243,7 @@ for icon, names in pairs({
 end
 
 local function icon_for(address)
-	local scheme, path = address:match("^(%a+)://[^/?]*([^?]*)")
+	local scheme, path = address:match("^(%a[%w+.-]*)://[^/?]*([^?]*)")
 	if scheme == "gopher" then
 		return path:sub(2, 2) == "" and "menu" or GOPHER_ICONS[path:sub(2, 2)] or "binary"
 	elseif scheme == "telnet" then
@@ -241,13 +256,19 @@ local function icon_for(address)
 	return icon or scheme == "gemini" and "capsule" or "web"
 end
 
+local MAX_NAME = 80  -- bytes
+-- The length of all different addresses on a page together. Links beyond that
+-- stay plain text, so that a crafted page cannot take up much time or memory.
+local MAX_ADDRESSES = 8000000
+
 -- What to call a link that has no name of its own.
 local function file_name(address)
-	local host, path = address:match("^%a+://([^/?]*)([^?]*)")
-	local name = path:match("([^/]+)/*$") or host
-	name = name:gsub("%%(%x%x)", function(digits)
+	local name = smolrunner.url.last_part(address):gsub("%%(%x%x)", function(digits)
 		return string.char(tonumber(digits, 16))
 	end)
+	if #name > MAX_NAME then
+		name = name:sub(1, MAX_NAME):gsub("[\192-\255][\128-\191]*$", "")
+	end
 	return clean((repair_utf8(name)))
 end
 
@@ -270,7 +291,7 @@ local VOID = set("area base br col embed frame hr img input link meta param sour
 -- These end when the next one of their kind starts.
 local SELF_CLOSING = set("p li dt dd tr td th")
 -- Everything up to the end tag is left out.
-local DROPPED = set("script style textarea select button template title svg object applet")
+local DROPPED = set("script style textarea select button template title svg")
 -- Without their end tag, these swallow the rest of the page, as in browsers.
 local SWALLOWS = set("script style")
 local STYLE = {b = "b", strong = "b", i = "i", em = "i", cite = "i", dfn = "i", var = "i",
@@ -329,13 +350,14 @@ local function new_writer()
 		local t = kind()
 		if visible then
 			local out, whole = {}, {}
-			for i, span in ipairs(spans) do
-				local link = span.link or {}
-				out[i] = {s = table.concat(span.parts), b = span.b, i = span.i, mono = span.mono,
-					url = link.url, icon = link.icon}
-			end
-			if t ~= "pre" then
-				out[1].s = out[1].s:match("^%s*(.*)$")
+			for _, span in ipairs(spans) do
+				local link, s = span.link or {}, table.concat(span.parts)
+				if #out == 0 and t ~= "pre" then
+					s = s:match("^%s*(.*)$")  -- "&nbsp;" is how old pages indent
+				end
+				if #out > 0 or s ~= "" then
+					out[#out + 1] = {s = s, b = span.b, i = span.i, mono = span.mono, url = link.url, icon = link.icon}
+				end
 			end
 			for i = #out, 1, -1 do
 				out[i].s = trim_end(out[i].s)
@@ -441,7 +463,7 @@ local function is_tiny(attrs)
 end
 
 local function host_of(address)
-	return address:match("^%a+://([^/?]*)") or address
+	return address:match("^%a[%w+.-]*://([^/?]*)") or address
 end
 
 -- HTML -> {title, lines, refresh = {url, delay}}. source must be UTF-8. final
@@ -455,16 +477,38 @@ function html.parse(source, address, final)
 	local never_closed = {}      -- names whose end tag does not come any more
 	local base = final and address or url.folder_guess(address)
 	local has_base = false       -- whether the page names its base itself
+	local has_canonical = false
 	local here = url.join(address, "")
+	local own_path = address:gsub("[?#].*", "")
 	local form                   -- the form we are in
 	local known = {}             -- href -> address, because resolving is slow
+	local icons, names = {}, {}  -- of addresses, for the same reason
+	local joined = 0             -- bytes
+
+	-- The address that something on the page leads to.
+	local function join(ref, from)
+		-- The guessed folder only matters for names of files.
+		from = from or not has_base and ref:find("^%s*%?") and address or base
+		joined = joined + #from + #ref
+		return joined <= MAX_ADDRESSES and url.join(from, ref) or nil
+	end
+
+	local function icon_of(target)
+		icons[target] = icons[target] or icon_for(target)
+		return icons[target]
+	end
+
+	local function name_of(target)
+		names[target] = names[target] or file_name(target)
+		return names[target]
+	end
 
 	local function resolve(ref)
 		if not ref then
 			return nil
 		end
 		if known[ref] == nil then
-			local target = url.join(base, entities(ref, true))
+			local target = join(entities(ref, true))
 			known[ref] = target ~= here and target or false
 		end
 		return known[ref] or nil
@@ -485,8 +529,8 @@ function html.parse(source, address, final)
 	end
 
 	local function named_link(target, name, icon)
-		local link = {url = target, icon = icon or icon_for(target)}
-		writer.name(name ~= "" and name or file_name(target), link)
+		local link = {url = target, icon = icon or icon_of(target)}
+		writer.name(name ~= "" and name or name_of(target), link)
 	end
 
 	local function picture(attrs)
@@ -498,7 +542,7 @@ function html.parse(source, address, final)
 			if alt ~= "" then
 				writer.name(alt, writer.link)
 			elseif target then
-				writer.link.picture = writer.link.picture or file_name(target)
+				writer.link.picture = writer.link.picture or name_of(target)
 			end
 		elseif target then
 			named_link(target, alt, "image")
@@ -529,7 +573,7 @@ function html.parse(source, address, final)
 		end_form()
 		local method = (attrs.method or ""):lower():gsub("%s", "")
 		local action = tidy(attrs.action or "", true)
-		local target = action ~= "" and url.join(base, action) or action == "" and address:gsub("[?#].*", "")
+		local target = action ~= "" and join(action) or action == "" and own_path
 		form = {url = target, hidden = {},
 			simple = (method == "" or method == "get") and target and target:find("^https?://") ~= nil}
 	end
@@ -568,8 +612,10 @@ function html.parse(source, address, final)
 		end
 		local content = entities(attrs.content or "", true)
 		local delay = tonumber(content:match("^%s*([%d.]+)"))
-		local target = content:match("[;,%s]%s*[uU][rR][lL]%s*=%s*(.*)$")
-		target = target and url.join(base, (target:gsub("[\"']", "")))
+		-- In steps, because one pattern for all of it gets slow on long runs of spaces.
+		local rest = content:gsub("^%s*[%d.]+", ""):gsub("^[;,%s]+", "")
+		local target = rest:match("^[uU][rR][lL]%s*=%s*(.*)$")
+		target = target and join((target:gsub("[\"']", "")))
 		if delay and target then
 			page.refresh = {url = target, delay = delay}
 		end
@@ -584,7 +630,7 @@ function html.parse(source, address, final)
 		elseif name == "a" then
 			end_link()
 			local target = resolve(attrs.href)
-			writer.link = target and {url = target, icon = icon_for(target)}
+			writer.link = target and {url = target, icon = icon_of(target)}
 		elseif name == "img" then
 			picture(attrs)
 		elseif name == "frame" or name == "iframe" then
@@ -602,11 +648,12 @@ function html.parse(source, address, final)
 		elseif name == "base" then
 			if attrs.href and not has_base then
 				has_base = true
-				set_base(url.join(address, entities(attrs.href, true)))
+				set_base(join(entities(attrs.href, true), address))
 			end
 		elseif name == "link" then
-			if not final and not has_base and (attrs.rel or ""):lower() == "canonical" and attrs.href then
-				local target = url.join(address, entities(attrs.href, true))
+			if not final and not has_base and not has_canonical and (attrs.rel or ""):lower() == "canonical" and attrs.href then
+				has_canonical = true
+				local target = join(entities(attrs.href, true), address)
 				if target and here and host_of(target) == host_of(here) then
 					set_base(target)
 				end

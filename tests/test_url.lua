@@ -15,7 +15,8 @@ for ref, want in pairs({
 	["pics\\cat.gif"] = "http://h.org/a/pics/cat.gif",
 	["a%20b"] = "http://h.org/a/a%20b", ["100%.html"] = "http://h.org/a/100%25.html",
 }) do same(url.join(base, ref), want) end
-for _, ref in ipairs({"#top", "javascript:x()", "JavaScript:x()", "mailto:a@b.c", "data:text/html,x"}) do
+for _, ref in ipairs({"#top", "javascript:x()", "JavaScript:x()", "mailto:a@b.c", "data:text/html,x", "javascript://%0aalert(1)",
+	"chrome-extension://abc/x.png", "svn+ssh://h/a", "file:///etc/passwd", "about://home", "http://", "http:///x"}) do
 	same(url.join(base, ref), nil)
 end
 same(url.join("http://h.org", "x"), "http://h.org/x")
@@ -32,4 +33,20 @@ same(url.folder_guess("http://h.org/a.html?x=1"), "http://h.org/a.html")
 same(url.folder_guess("http://h.org"), "http://h.org/")
 
 same(url.with_query("http://h.org/s?old=1", {{"lang", "en"}, {"q", "a b&c\195\169"}}), "http://h.org/s?lang=en&q=a+b%26c%C3%A9")
+same(url.last_part("http://h.org/a/b.html?x/y"), "b.html")
+same(url.last_part("http://h.org/a/b//"), "b")
+same(url.last_part("http://h.org/"), "h.org")
+same(url.last_part("http://h.org"), "h.org")
+
+-- Long addresses take time in proportion to their length, and absurd ones lead nowhere.
+local long = ("a"):rep(200000)
+local start = os.clock()
+url.join(base, "a" .. (" "):rep(200000) .. "b")
+url.join("http://h.org/" .. long .. "/", "x")
+url.parent("http://h.org/" .. long .. "/b")
+url.folder_guess("http://h.org/" .. long .. "/b")
+url.last_part("http://h.org/" .. long .. "/b")
+assert(os.clock() - start < 0.5, "long addresses are too slow")
+same(url.join(base, long), nil)
+same(url.join("http://h.org/" .. long .. "/", "x"), nil)
 print("url: ok")

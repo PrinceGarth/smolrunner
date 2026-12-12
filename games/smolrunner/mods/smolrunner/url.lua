@@ -4,6 +4,14 @@ local url = {}
 
 -- Schemes whose addresses are built like web addresses.
 local HIERARCHICAL = {http = true, https = true, gemini = true, nex = true}
+-- Others that are worth a link. Anything else is not, such as javascript:.
+local OTHER = {gopher = true, telnet = true, ftp = true, finger = true, spartan = true, irc = true, ircs = true}
+
+-- Longer links lead nowhere, so that they cannot fill the memory.
+local MAX_LENGTH = 4000
+
+-- About the patterns here: "[^/]*$" and the like try again from every letter,
+-- which takes forever in a long address. Those that start with "^" do not.
 
 local function encode_char(c)
 	return ("%%%02X"):format(c:byte())
@@ -43,17 +51,17 @@ end
 
 -- The absolute address a link leads to, or nil if it is not a place to go.
 function url.join(base, ref)
-	ref = ref:gsub("[\t\r\n]", ""):gsub("^ +", ""):gsub(" +$", "")
-	if ref:sub(1, 1) == "#" then
+	ref = ref:gsub("[\t\r\n]", ""):gsub("^ +", ""):match("^(.*[^ ])") or ""
+	if ref:sub(1, 1) == "#" or #ref > MAX_LENGTH then
 		return nil
 	end
 	ref = ref:gsub("#.*", "")
 	local own_scheme = ref:match("^(%a[%w+.-]*):")
 	if own_scheme then
 		local scheme, host, path, query = split(ref)
-		if not scheme then
-			return nil  -- mailto:, javascript: and the like
-		elseif not HIERARCHICAL[scheme] then
+		if not scheme or host == "" or not (HIERARCHICAL[scheme] or OTHER[scheme]) then
+			return nil
+		elseif OTHER[scheme] then
 			return encode(scheme .. ref:sub(#own_scheme + 1))
 		end
 		return scheme .. "://" .. encode(host .. remove_dots(path:gsub("\\", "/")) .. query)
@@ -69,7 +77,10 @@ function url.join(base, ref)
 	elseif ref_path:sub(1, 1) == "/" then
 		path = ref_path
 	elseif ref_path ~= "" then
-		path = path:gsub("[^/]*$", "") .. ref_path
+		path = path:match("^.*/") .. ref_path
+	end
+	if #path > 2 * MAX_LENGTH then
+		return nil
 	end
 	if ref ~= "" then
 		query = ref_query
@@ -83,7 +94,16 @@ function url.parent(address)
 	if not scheme or path == "/" then
 		return nil
 	end
-	return scheme .. "://" .. host .. path:gsub("/$", ""):gsub("[^/]*$", "")
+	return scheme .. "://" .. host .. path:gsub("/$", ""):match("^.*/")
+end
+
+-- The name of the file or folder, or else of the host.
+function url.last_part(address)
+	local _, host, path = split(address)
+	if not host then
+		return address
+	end
+	return (path:match("^(.*[^/])") or ""):match("^.*/(.*)$") or host
 end
 
 -- Servers redirect "/photos" to "/photos/" if it is a folder, but Luanti does
@@ -93,7 +113,7 @@ function url.folder_guess(address)
 	if not scheme then
 		return address
 	end
-	if not path:match("[^/]*$"):find(".", 1, true) and path:sub(-1) ~= "/" then
+	if not path:match("^.*/(.*)$"):find(".", 1, true) and path:sub(-1) ~= "/" then
 		path = path .. "/"
 	end
 	return scheme .. "://" .. host .. path

@@ -17,7 +17,7 @@ local function error_page(address, message)
 end
 
 local function name_of(address)
-	return address:gsub("[?#].*", ""):match("([^/]+)/*$") or address
+	return urls.last_part(address)
 end
 
 -- What files start with that cannot be shown as text.
@@ -56,17 +56,28 @@ end
 -- function runs without its surroundings; init.lua loads html.lua there.
 local function read_lines(source, kind, address, final, decode, callback)
 	core.handle_async(function(text, as, from, is_final, needs_decoding)
-		if needs_decoding then
-			text = smolrunner.html.decode(text)
+		-- An error in here would stop the game.
+		local ok, result = pcall(function()
+			if needs_decoding then
+				text = smolrunner.html.decode(text)
+			end
+			if as == "html" then
+				return smolrunner.html.parse(text, from, is_final)
+			end
+			return {lines = smolrunner.html.plain(text)}
+		end)
+		if not ok then
+			core.log("error", "[smolrunner] Could not read " .. from .. ": " .. tostring(result))
+			return {lines = {}, failed = true}
 		end
-		if as == "html" then
-			return smolrunner.html.parse(text, from, is_final)
-		end
-		return {lines = smolrunner.html.plain(text)}
+		return result
 	end, callback, source, kind, address, final, decode)
 end
 
 local function finish(page, result, empty_message)
+	if result.failed then
+		return error_page(page.url, "This page could not be read. That is a mistake in this game.")
+	end
 	for _, line in ipairs(result.lines) do
 		if line.s:find("%S") then
 			page.lines = result.lines
