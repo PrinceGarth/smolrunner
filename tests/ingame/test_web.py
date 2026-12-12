@@ -73,6 +73,18 @@ class WebPages(Game):
         self.player.click_link(1)
         self.expect_address(self.base + "/two.html")
 
+    def test_daylight(self):
+        """The game sets the light itself, because the engine takes long for it."""
+        self.open(self.base + "/")
+        self.expect_address(self.base + "/")
+        self.assertEqual(self.player.get("""(function()
+            local least = 15
+            for x = -8, 8 do for z = -8, 8 do
+                local pos = vector.offset(place.plot.center, x, 0, z)
+                if core.get_node(pos).name == "air" then least = math.min(least, core.get_node_light(pos, 0.5)) end
+            end end
+            return least end)()"""), "15")
+
     def test_address_without_scheme(self):
         """One kind of server after the other is tried. This one only speaks plain HTTP."""
         self.rig.lua("""smoltest_page, smoltest_tried = smolrunner.fetcher.page, ""

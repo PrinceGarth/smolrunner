@@ -365,6 +365,10 @@ function scene.hue(url)
 	return tonumber(core.sha1(host):sub(1, 4), 16) % 32
 end
 
+-- It is always day, and the sky is open everywhere. Having the engine work out the light
+-- of a large island would stop the game for 0.2 s.
+local DAYLIGHT = 0xff
+
 -- reach: how far from the center old nodes may have to be cleared
 -- extent: how much of the island to show, from 0 to 1 (default: all of it)
 local function build_terrain(place, reach, extent)
@@ -376,7 +380,7 @@ local function build_terrain(place, reach, extent)
 	local vm = core.get_voxel_manip()
 	local e1, e2 = vm:read_from_map(p1, p2)
 	local area = VoxelArea:new({MinEdge = e1, MaxEdge = e2})
-	local data, param2 = vm:get_data(), vm:get_param2_data()
+	local data, param2, light = vm:get_data(), vm:get_param2_data(), vm:get_light_data()
 	local id = core.get_content_id
 	local air, floor, wall = core.CONTENT_AIR, id("smolrunner:floor"), id("smolrunner:wall")
 	local trim, pedestal = id("smolrunner:trim"), id("smolrunner:pedestal")
@@ -399,7 +403,7 @@ local function build_terrain(place, reach, extent)
 				elseif inside and y < top then
 					content = wall
 				end
-				data[i], param2[i] = content, content == air and 0 or hue
+				data[i], param2[i], light[i] = content, content == air and 0 or hue, content == air and DAYLIGHT or 0
 			end
 		end
 	end
@@ -408,7 +412,7 @@ local function build_terrain(place, reach, extent)
 			return
 		end
 		local i = area:index(center.x + math.floor(x + 0.5), center.y + y, center.z + math.floor(z + 0.5))
-		data[i], param2[i] = content, hue
+		data[i], param2[i], light[i] = content, hue, 0
 	end
 	for y = 0, KIOSK_HEIGHT - 1 do
 		put(0, y, 0, pedestal)
@@ -421,7 +425,8 @@ local function build_terrain(place, reach, extent)
 	end
 	vm:set_data(data)
 	vm:set_param2_data(param2)
-	vm:write_to_map(true)
+	vm:set_light_data(light)
+	vm:write_to_map(false)
 end
 
 -- Bridges ------------------------------------------------------------------
