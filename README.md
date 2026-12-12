@@ -8,7 +8,13 @@ Every menu is a place, every link is a thing standing in it, and long menus rise
 around you like an amphitheatre. Your history is a trail of islands joined by
 bridges, so you can simply walk back.
 
-![The classifieds of Nightfall City, with the controls in front and the folder's texts standing in rings](docs/screenshot.png)
+![A Wikipedia article as an island: the controls in front, texts and links standing in rings behind them](docs/screenshot.png)
+
+![A trail of round, terraced islands joined by bridges, seen from above: orange for one site, blue for the start page](screenshot.png)
+
+The text in the first picture is from the Wikipedia article
+[Hurricane Frances](https://en.wikipedia.org/wiki/Hurricane_Frances),
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ## Start
 

@@ -1,6 +1,6 @@
 # smolrunner
 
-![A small website as an island](screenshot.png)
+![Pages as islands, joined by bridges](screenshot.png)
 
 Visit small websites as places. Every page is an island, every link is a thing standing on it, and your history is a trail of islands joined by bridges.
 
