@@ -20,8 +20,6 @@ have it already because Flatpak uses it).
 
 This starts Luanti directly in the browser world. Your normal Luanti profile is
 not touched: world, bookmarks and settings live in `~/.local/share/smolrunner`.
-If you used it when it was still called gophervr, your bookmarks and settings are
-copied from `~/.local/share/gophervr` on the first start.
 
 Every site has its own neon colour. The glow around it is Luanti's bloom effect;
 if the game runs slowly, turn bloom off in Luanti's graphics settings.

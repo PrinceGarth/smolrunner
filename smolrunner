@@ -8,11 +8,9 @@ import argparse
 import os
 import secrets
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -27,31 +25,6 @@ player_backend = sqlite3
 auth_backend = sqlite3
 mod_storage_backend = sqlite3
 """
-
-
-def carry_over(old, new):
-    """Copy what was saved when this program was called gophervr; the original stays."""
-    if new.exists() or not old.is_dir():
-        return
-    # Built under another name first, so that an interrupted copy is never used.
-    with tempfile.TemporaryDirectory(prefix=".smolrunner-", dir=new.parent) as tmp:
-        copy = Path(tmp, "data")
-        shutil.copytree(old, copy)
-        copy.chmod(0o700)
-        for name, change in (
-            ("world/world.mt", lambda line: line.replace("gophervr", "smolrunner")),
-            ("luanti.conf", lambda line: "" if line.startswith("gophervr_") else line),
-        ):
-            path = copy / name
-            if path.exists():
-                lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-                path.write_text("".join(map(change, lines)), encoding="utf-8")
-        storage = copy / "world/mod_storage.sqlite"
-        if storage.exists():
-            with closing(sqlite3.connect(storage)) as db, db:
-                db.execute("UPDATE entries SET modname = 'smolrunner' WHERE modname = 'gophervr'")
-        copy.rename(new)
-    print(f"Copied your bookmarks and settings from {old} to {new}. The old folder is no longer used.")
 
 
 def prepare_game(data):
@@ -175,8 +148,6 @@ def main():
     args = ap.parse_args()
 
     data = args.data.expanduser().resolve()
-    if data == default_data.resolve():
-        carry_over(data.with_name("gophervr"), data)
     world = data / "world"
     world.mkdir(parents=True, exist_ok=True)
     # Luanti rewrites its config, which holds the token, readable for everyone.
