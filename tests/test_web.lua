@@ -43,6 +43,7 @@ end
 same(web.sniff("\n <!DOCTYPE html>"), "html")
 same(web.sniff("<p>x"), "html")
 same(web.sniff("\239\187\191<!-- x --><HTML>"), "html")
+same(web.sniff("\255\254<\0h\0t\0m\0l\0>\0"), "html")
 same(web.sniff("Hi! <a href=x>x</a>"), "html")
 same(web.sniff("Write <p> here", "http://h/how.txt"), "text")
 same(web.sniff("a <- b"), "text")

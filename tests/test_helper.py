@@ -485,17 +485,20 @@ class Web(unittest.TestCase):
             "/latin": (200, {"Content-Type": "text/html; charset=iso-8859-1"}, b"\x93x\x94"),
             "/utf8": (200, html, b"\xef\xbb\xbfcaf\xc3\xa9"),
             "/odd": (200, {"Content-Type": "text/html; charset=hex"}, b"caf\xc3\xa9"),
+            "/utf16": (200, html, b"\xff\xfe" + "<p>caf\u00e9".encode("utf-16-le")),
+            "/utf16b": (200, {}, b"\xfe\xff" + "<p>caf\u00e9".encode("utf-16-be")),
             "/wrong": (200, {"Content-Type": "text/html; charset=UTF-8"}, b"caf\xe9"),
             "/wrong2": (200, {"Content-Type": "text/html; charset=UTF-8"}, b"<meta charset=iso-8859-2>polsk\xb1"),
             "/broken": (200, {"Content-Type": "text/html; charset=UTF-8"}, b"caf\xc3\xa9\xe9")})
         texts = {path: Fetcher().web(base + path)[0].get("text", "")
-                 for path in ("/header", "/meta", "/none", "/latin", "/utf8", "/odd", "/wrong", "/wrong2", "/broken")}
+                 for path in ("/header", "/meta", "/none", "/latin", "/utf8", "/odd", "/wrong", "/wrong2", "/broken", "/utf16", "/utf16b")}
         self.assertTrue(texts["/header"].endswith("\u043c\u0438\u0440"))
         self.assertTrue(texts["/meta"].endswith("\u732b\ufffd"))
         self.assertEqual(texts["/none"], "caf\u00e9 \u201cx\u201d")
         self.assertEqual(texts["/latin"], "\u201cx\u201d")
         self.assertEqual((texts["/utf8"], texts["/odd"]), ("caf\u00e9", "caf\u00e9"))
         self.assertEqual((texts["/wrong"], texts["/broken"]), ("caf\u00e9", "caf\u00e9\ufffd"))
+        self.assertEqual((texts["/utf16"], texts["/utf16b"]), ("<p>caf\u00e9", "<p>caf\u00e9"))
         self.assertTrue(texts["/wrong2"].endswith("polsk\u0105"))
 
     def test_types(self):

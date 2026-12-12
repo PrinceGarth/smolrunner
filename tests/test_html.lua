@@ -56,6 +56,9 @@ same(html.decode('<meta charset="iso-8859-1">\195\169'), '<meta charset="iso-885
 same(html.decode('<meta charset=utf-8>\195\169\233'), '<meta charset=utf-8>\195\169\239\191\189')
 -- Some pages say UTF-8 but have never been.
 same(html.decode('<meta charset=utf-8>caf\233'), '<meta charset=utf-8>caf\195\169')
+-- Microsoft Word likes to write UTF-16.
+same(html.decode("\255\254a\0\233\0\61\216\0\222\61\216b\0\0\0\1"), "aé😀\239\191\189b\239\191\189")
+same(html.decode("\254\255\0a\32\172"), "a€")
 -- Other languages
 same(html.decode('<meta charset=iso-8859-2>polsk\177 wersj\234'), '<meta charset=iso-8859-2>polską wersję')
 same(html.decode('<meta charset=windows-1250>\185\156 \147'), '<meta charset=windows-1250>ąś “')

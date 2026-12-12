@@ -49,6 +49,10 @@ function web.sniff(data, address)
 		end
 	end
 	local start = data:sub(1, 4096)
+	local mark = start:sub(1, 2)
+	if mark == "\255\254" or mark == "\254\255" then  -- UTF-16
+		start = smolrunner.html.decode(start)
+	end
 	if start:find("%z") then
 		return "other"
 	end

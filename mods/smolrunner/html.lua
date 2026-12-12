@@ -116,8 +116,44 @@ end
 local UTF8 = {["utf-8"] = true, utf8 = true}
 local LATIN = {["iso-8859-1"] = true, ["iso8859-1"] = true, latin1 = true, ["windows-1252"] = true, cp1252 = true}
 
+local function is_utf16(bytes)
+	local mark = bytes:sub(1, 2)
+	return mark == "\255\254" or mark == "\254\255"
+end
+
+local function from_utf16(bytes)
+	local low, high = 1, 2  -- where the two halves of a unit are
+	if bytes:byte() == 254 then
+		low, high = 2, 1
+	end
+	local out, waiting = {}, nil
+	for i = 3, #bytes - 1, 2 do
+		local pair = {bytes:byte(i, i + 1)}
+		local unit = pair[high] * 256 + pair[low]
+		local is_second = unit >= 0xDC00 and unit < 0xE000
+		if waiting and is_second then
+			out[#out + 1] = char(0x10000 + (waiting - 0xD800) * 0x400 + unit - 0xDC00)
+			waiting = nil
+		else
+			if waiting then
+				out[#out + 1] = UNKNOWN
+				waiting = nil
+			end
+			if unit >= 0xD800 and unit < 0xDC00 then
+				waiting = unit
+			else
+				out[#out + 1] = char(unit)
+			end
+		end
+	end
+	return table.concat(out)
+end
+
 -- Makes UTF-8 of whatever a server sent. The result is always valid.
 function html.decode(bytes)
+	if is_utf16(bytes) then
+		return from_utf16(bytes)
+	end
 	if bytes:sub(1, 3) == "\239\187\191" then
 		return (repair_utf8(bytes:sub(4)))
 	end

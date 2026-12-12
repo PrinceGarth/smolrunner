@@ -14,6 +14,7 @@ from .fetch import MAX_BYTES, MAX_REDIRECTS, TIMEOUT, FetchError
 PORTS = {"http": 80, "https": 443}
 TOO_LARGE = f"The file is larger than {MAX_BYTES // 1024 // 1024} MB"
 TOO_SLOW = "The server took too long to answer"
+UTF16 = (b"\xff\xfe", b"\xfe\xff")
 MULTIBYTE = re.compile(rb"[\xc2-\xf4][\x80-\xbf]")
 META_CHARSET = re.compile(rb"<meta[^>]{0,500}?charset\s*=\s*[\"']?\s*([\w:.-]+)", re.IGNORECASE)
 # Browsers read these as Windows-1252, because that is what they usually are.
@@ -47,6 +48,8 @@ def split(url):
 def decode(data, charset):
     if data.startswith(b"\xef\xbb\xbf"):
         charset, data = "utf-8", data[3:]
+    elif data.startswith(UTF16):
+        charset = "utf-16"
     found = META_CHARSET.search(data[:4096])
     said = found[1].decode().lower() if found else ""
     charset = (charset or said).strip().lower()
@@ -168,6 +171,8 @@ def open_page(fetcher, url):
     kind = kind_of(headers)
     if kind is None:
         start = body[:4096].lstrip()
+        if body.startswith(UTF16):
+            start = body[2:4096].replace(b"\0", b"").lstrip()
         kind = "other" if b"\0" in start else "html" if start[:1] == b"<" else "text"
     if kind == "other":
         name = headers.get_content_type() if headers.get("Content-Type") else "application/octet-stream"
