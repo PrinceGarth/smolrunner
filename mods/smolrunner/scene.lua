@@ -13,6 +13,7 @@ smolrunner.scene = scene
 scene.ROW = 100
 local COLUMN = 200
 local LIMIT = 30000
+scene.COLUMNS = LIMIT / COLUMN  -- how many fit into the world
 local CACHE_SECONDS = 300
 local HEADROOM = 4
 -- Bridges reach a little past the halfway line, so that nobody falls off the
@@ -536,21 +537,59 @@ local function usable(column, row, name)
 		and not (plot and plot.scene and is_needed(plot.scene, name))
 end
 
--- The cell north of the given place, or else the start of a new column.
+-- Columns without any island, and those that can be cleared because nobody is
+-- there or at the other end of a bridge: the one that was left alone longest.
+local function spare_columns()
+	local used, needed, last = {}, {}, {}
+	for _, plot in pairs(plots) do
+		local place, column = plot.scene, plot.column
+		if place then
+			used[column] = true
+			needed[column] = needed[column] or is_needed(place)
+			last[column] = math.max(last[column] or 0, place.built)
+		end
+	end
+	local empty, oldest
+	for column = 0, columns - 1 do
+		if not used[column] then
+			empty = empty or column
+		elseif not needed[column] and (not oldest or last[column] < last[oldest]) then
+			oldest = column
+		end
+	end
+	return empty, oldest
+end
+
+-- The cell north of the given place, or else the start of another column.
 local function choose_cell(from, wanted, name)
 	if wanted and usable(wanted.column, wanted.row, name) then
 		return wanted.column, wanted.row
 	elseif from and usable(from.plot.column, from.plot.row + 1, name) then
 		return from.plot.column, from.plot.row + 1
 	end
-	for column = 0, columns - 1 do
-		local plot = plot_at(column, 0)
-		if not plot.scene then
-			return column, 0
+	local empty, oldest = spare_columns()
+	if empty then
+		return empty, 0
+	elseif columns < scene.COLUMNS then
+		columns = columns + 1
+		return columns - 1, 0
+	elseif oldest then
+		for _, plot in pairs(plots) do
+			if plot.column == oldest then
+				release(plot)
+			end
+		end
+		return oldest, 0
+	end
+	-- Somebody is in every column, so take any place that is free.
+	for row = 0, LIMIT / scene.ROW - 1 do
+		for column = 0, columns - 1 do
+			if usable(column, row, name) then
+				return column, row
+			end
 		end
 	end
-	columns = columns + 1
-	return columns - 1, 0
+	return 0, 0
 end
 
 -- Removes an island that is no longer on anybody's trail.
@@ -559,6 +598,25 @@ local function wipe(plot)
 	local empty = {plot = plot, exhibits = {}, page = {url = ""}}
 	plot.radius, plot.bridges = 0, {}
 	build_terrain(empty, BRIDGE_END)
+end
+
+-- Forgets islands that are in nobody's history and too old to be shown again.
+function scene.tidy()
+	local known = {}
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = smolrunner.nav.state(player)
+		for _, entry in ipairs(state and state.history or {}) do
+			if entry.place then
+				known[entry.place] = true
+			end
+		end
+	end
+	for _, plot in pairs(plots) do
+		local place = plot.scene
+		if place and not known[place] and os.time() - place.built >= CACHE_SECONDS and not is_needed(place) then
+			release(plot)
+		end
+	end
 end
 
 core.register_on_leaveplayer(function(player)
@@ -753,7 +811,8 @@ function scene.create(opts, callback)
 		-- What lies further north belongs to a trail that was just abandoned,
 		-- unless this is a place on the way that had to be built again.
 		local beyond = plot_at(column, row + 1)
-		if used and not opts.wanted and beyond and beyond.scene and not is_needed(beyond.scene, opts.name) then
+		if used and not opts.wanted and beyond and beyond.radius > 0
+				and not (beyond.scene and is_needed(beyond.scene, opts.name)) then
 			wipe(beyond)
 		end
 		if used then
@@ -766,8 +825,13 @@ end
 
 -- The engine drops objects from areas that were briefly inactive (for example
 -- while a player was still being moved there), so put missing ones back.
-local timer = 0
+local timer, tidy_timer = 0, 0
 core.register_globalstep(function(dtime)
+	tidy_timer = tidy_timer + dtime
+	if tidy_timer > 60 then
+		tidy_timer = 0
+		scene.tidy()
+	end
 	timer = timer + dtime
 	if timer < 1 then
 		return

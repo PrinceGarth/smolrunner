@@ -354,6 +354,36 @@ class WithoutHelper(WebPages):
         self.open("gopher://x/")
         self.player.expect_window("needs the smolrunner helper")
 
+    def test_room_for_islands(self):
+        """The world has an end, so trails that nobody is on make room for new ones."""
+        self.open(self.base + "/")
+        self.expect_address(self.base + "/")
+        self.rig.lua("""
+            local scene = smolrunner.scene
+            smoltest_columns, scene.COLUMNS, smoltest_places = scene.COLUMNS, 4, {}
+            local function another(n)
+                if n == 0 then return end
+                scene.create({key = "other " .. n, page = {url = "http://other/" .. n, title = "x", lines = {}},
+                    part = 1, name = "nobody"}, function(place)
+                        table.insert(smoltest_places, place)
+                        another(n - 1)
+                    end)
+            end
+            another(12)""")
+        self.addCleanup(self.rig.lua, "smolrunner.scene.COLUMNS = smoltest_columns")
+        self.rig.wait_for(lambda: self.rig.lua("return #smoltest_places") == "12", 60, "the islands")
+        self.assertEqual(self.rig.lua("""local most = 0
+            for _, place in ipairs(smoltest_places) do most = math.max(most, place.plot.column) end return most"""), "3")
+        left = """local n = 0
+            for _, place in ipairs(smoltest_places) do n = n + (smolrunner.scene.is_valid(place) and 1 or 0) end return n"""
+        self.assertIn(self.rig.lua(left), ("2", "3"))
+        # Those in nobody's history are forgotten once they are too old to be shown again.
+        self.rig.lua("for _, place in ipairs(smoltest_places) do place.built = 0 end smolrunner.scene.tidy()")
+        self.assertEqual(self.rig.lua(left), "0")
+        self.assertEqual(self.player.get("smolrunner.scene.is_valid(place) and #place.objects > 0"), "true")
+        for entry in ("s.history[s.index]", "s.history[s.index - 1]"):
+            self.assertEqual(self.player.get(f"smolrunner.scene.is_valid({entry}.place)"), "true")
+
     def test_no_server(self):
         self.open("127.0.0.1:1/")
         self.player.expect_window("https://127.0.0.1:1/")
