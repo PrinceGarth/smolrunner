@@ -240,6 +240,30 @@ class History(Game):
         self.assertEqual(self.player.get(saved), "")
         self.assertEqual(self.player.get("#s.history"), "1")
 
+    def test_bookmark_note(self):
+        """Bookmarks are kept on servers too, so players must know who can read them."""
+        note = "The host of this server can read your bookmarks."
+        self.rig.lua("smoltest_chat, smoltest_single = core.chat_send_player, core.is_singleplayer; "
+                     "core.chat_send_player = function(_, text) smoltest_said = smoltest_said .. text end")
+        self.addCleanup(self.rig.lua, "core.chat_send_player, core.is_singleplayer = smoltest_chat, smoltest_single")
+        self.open(self.base + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        for single in ("false", "true"):
+            self.rig.lua(f"smoltest_said = '' core.is_singleplayer = function() return {single} end")
+            check = self.assertIn if single == "false" else self.assertNotIn
+            sign = "smolrunner.home.bookmarks_page('alice').sign or ''"
+            check(note, self.player.get(sign))
+            self.player.act("bookmark")
+            said = self.player.get("smoltest_said")
+            self.assertIn("Bookmarked: ", said)
+            check(note, said)
+            check(note, self.player.get(sign))
+            self.rig.lua("smoltest_said = ''")
+            self.player.act("bookmark")
+            said = self.player.get("smoltest_said")
+            self.assertIn("Bookmark removed: ", said)
+            self.assertNotIn(note, said)
+
     def test_history_stays(self):
         self.rig.lua("smoltest_real = core.is_singleplayer; core.is_singleplayer = function() return true end")
         self.addCleanup(self.rig.lua, "core.is_singleplayer = smoltest_real")

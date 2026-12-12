@@ -65,6 +65,9 @@ Others join with their own Luanti client. Players who open the same address meet
 in the same place. In this mode, addresses on your local network are blocked
 unless you add `--allow-private`.
 
+Bookmarks are stored on the server, so its host can read them. The game says so when
+you add one. The history is not stored there.
+
 ## Without the helper
 
 This repository is also a normal Luanti game. Install it from ContentDB, or clone it

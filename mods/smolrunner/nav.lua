@@ -570,6 +570,10 @@ function nav.bookmark(player)
 	local added = home.toggle_bookmark(name, here.url, here.title)
 	scene.update_bookmarks()
 	core.chat_send_player(name, (added and "Bookmarked: " or "Bookmark removed: ") .. here.title)
+	local note = home.bookmark_note()
+	if added and note ~= "" then
+		core.chat_send_player(name, note)
+	end
 	reader.update_panel(player)
 end
 

@@ -23,6 +23,12 @@ local STARTERS = {
 	{"Lagrange browser", "gemini://skyjake.fi/lagrange/", "capsule"},
 }
 
+-- Bookmarks are stored where the game runs. Players of a server should know
+-- that; in singleplayer this is empty.
+function home.bookmark_note()
+	return core.is_singleplayer() and "" or "The host of this server can read your bookmarks."
+end
+
 function home.bookmarks(name)
 	return core.deserialize(storage:get_string("bookmarks:" .. name), true) or {}
 end
@@ -103,9 +109,10 @@ function home.bookmarks_page(name)
 	if #marks == 0 then
 		lines[#lines + 1] = {t = "link", s = "Find something to bookmark", url = home.URL, icon = "home"}
 	end
+	local sign = (#marks == 0 and "No bookmarks yet. Visit a page and click Bookmark there. " or "") .. home.bookmark_note()
 	return {
 		kind = "page", format = "home", url = home.BOOKMARKS, title = "Your bookmarks", lines = lines,
-		sign = #marks == 0 and "No bookmarks yet. Visit a page and click Bookmark there." or nil,
+		sign = sign ~= "" and sign or nil,
 	}
 end
 

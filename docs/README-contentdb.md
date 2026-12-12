@@ -22,7 +22,7 @@ This package opens web pages (`http://` and `https://`). Gopher, Gemini and Nex,
 
 ## Privacy
 
-Your computer contacts the sites you open directly, as a web browser would, so they see your IP address. On a server it is the server that does so. There, web pages are off unless the owner runs the helper or turns on `smolrunner_web_without_helper`.
+Your computer contacts the sites you open directly, as a web browser would, so they see your IP address. On a server it is the server that does so. There, web pages are off unless the owner runs the helper or turns on `smolrunner_web_without_helper`. Bookmarks are stored on the server too, so its owner can read them. The history is not.
 
 ## Controls
 
