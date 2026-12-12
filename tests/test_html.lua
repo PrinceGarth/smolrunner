@@ -73,6 +73,13 @@ same(links('<a href="a.png">p</a> <a href="a.txt">t</a> <a href="a.zip">z</a> <a
 -- Pictures
 same(links('<img src="cat.gif" alt="A cat"><img src="dog.gif"><img src="dot.gif" width=1 height=1>'),
 	"A cat>http://h/a/cat.gif>image|dog.gif>http://h/a/dog.gif>image")
+-- One without a name is not part of the sentence, and the same one again is only decoration.
+same(show('<p><img src="/a.gif" alt="."> Who <b>is</b><img src="/b.gif"> it<img src="/a.gif"><p>B<img src="/b.gif" alt="b">'),
+	"link:a.gif|text:Who is it|link:b.gif|text:B")
+same(show('<li><img src="/a.gif">One'), "link:a.gif|list:One")
+-- A link over several lines is one link, unless it never ends.
+same(links('<a href="x"><b>Politicians<br>and UFOs</b></a>'), "Politicians and UFOs>http://h/a/x>web")
+assert(#html.parse('<a href="x">' .. ("one line of the page<br>"):rep(30), B).lines > 10)
 -- A picture that is also a link is two things: where it leads, and the picture itself.
 same(links('<a href="x"><img src="cat.gif" alt="A cat"></a>'),
 	"A cat>http://h/a/x>web|Picture: A cat>http://h/a/cat.gif>image")

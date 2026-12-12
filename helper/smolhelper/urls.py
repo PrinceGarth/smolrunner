@@ -1,6 +1,6 @@
 """URL handling for gopher:// and gemini://.
 
-Gopher URLs are parsed by hand: a selector may legally contain '?', '#' or
+Gopher URLs are parsed by hand: a selector may legally contain '?' or
 arbitrary non-UTF-8 bytes, which urllib would split off or mangle.
 """
 from dataclasses import dataclass
@@ -48,7 +48,9 @@ def split_host(netloc, default_port):
 
 
 def parse_gopher(url):
-    rest = url[len("gopher://"):]
+    # A '#' that belongs to the selector is written %23; after a bare one
+    # follows a place in the document, which is not for the server.
+    rest = url[len("gopher://"):].partition("#")[0]
     netloc, _, path = rest.partition("/")
     host, port = split_host(netloc, 70)
     if not path:

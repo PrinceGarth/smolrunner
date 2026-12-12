@@ -218,6 +218,32 @@ class Gopher(unittest.TestCase):
         self.assertTrue(page["search"])
         self.assertFalse(self.f.fetch(f"gopher://127.0.0.1:{self.port}/1/")[0]["search"])
 
+    def test_addresses(self):
+        """What the server must receive, after gopher://asciz.com/0/client-tests"""
+        for address, sent in (
+                ("/1/a/foo/%20%252525%23text", b"/a/foo/ %2525#text"),
+                ("/1/a/foo%2F%20%252525%23text#fragment", b"/a/foo/ %2525#text"),
+                ("/1/a/%3Fquery%20string%25%3F%23text", b"/a/?query string%?#text"),
+                ("/1/a/?http://example.com/a/../b/./c//d", b"/a/?http://example.com/a/../b/./c//d"),
+                ("/1/a/%09search%20string%25%2F%3F%23text", b"/a/\tsearch string%/?#text"),
+                ("/#top", b""), ("/1#top", b"")):
+            with self.subTest(address=address):
+                self.seen.clear()
+                self.f.fetch(f"gopher://127.0.0.1:{self.port}{address}")
+                self.assertEqual(self.seen, [sent + b"\r\n"])
+
+    def test_selectors(self):
+        """A selector from a menu goes back to the server as it is."""
+        for selector in (b"/a/foo/ %2525#text", b"/a/?query string%?#text", b"/?http://example.com/a/../b/./c/", b"no/slash",
+                         b"URL:x", b"caf\xe9"):
+            menu = parse.gopher_menu(b"1x\t" + selector + b"\t127.0.0.1\t%d\r\n" % self.port)
+            self.seen.clear()
+            self.f.fetch(menu[0]["url"])
+            self.assertEqual(self.seen, [selector + b"\r\n"])
+        self.seen.clear()
+        self.f.fetch(f"gopher://127.0.0.1:{self.port}/7/find", "search string%/?#text")
+        self.assertEqual(self.seen, [b"/find\tsearch string%/?#text\r\n"])
+
     def test_html(self):
         """HTML is passed on as it is; the game has the parser."""
         server, port = serve(lambda line: b"<p>caf\xe9 <a href=x>y</a>")
@@ -278,7 +304,7 @@ class Gemini(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.trust = os.path.join(self.dir.name, "trust.json")
-        self.servers = []
+        self.servers, self.answers = [], {}
 
     def tearDown(self):
         for s in self.servers:
@@ -297,7 +323,7 @@ class Gemini(unittest.TestCase):
             path = line.decode().strip().partition("://")[2].partition("/")[2]
             return {"": b"20 text/gemini\r\n# Home\n=> page Next\n", "old": b"31 /\r\n", "loop": b"30 /loop\r\n",
                     "find?x": b"20 text/gemini\r\n# Found\n=> a A\n", "ask": b"10 Your name?\r\n", "ask?J%C3%B6": b"20 text/plain\r\nhi",
-                    "img": b"20 image/gif\r\n" + GIF, "away": b"31 gopher://x/\r\n"}.get(path, b"51 Nope\r\n")
+                    "img": b"20 image/gif\r\n" + GIF, "away": b"31 gopher://x/\r\n", **self.answers}.get(path, b"51 Nope\r\n")
         s, port = serve(answer, ctx)
         self.servers.append(s)
         return f"gemini://127.0.0.1:{port}/"
@@ -316,6 +342,42 @@ class Gemini(unittest.TestCase):
         self.assertEqual(f.fetch(base + "away")[0]["lines"][1]["url"], "gopher://x/")
         page, blob = f.fetch(base + "img")
         self.assertEqual((page["kind"], blob[:4]), ("image", b"\x89PNG"))
+
+    def test_strange_answers(self):
+        """After the kinds of tests in the Gemini client torture test."""
+        base, f = self.capsule(), Fetcher(self.trust)
+        for answer, kind, part in (
+                (b"20\r\nhi", "page", "hi"), (b"20 \r\nhi", "page", "hi"),
+                (b"20 text/plain; charset=iso-8859-1\r\ncaf\xe9", "page", "caf\u00e9"),
+                (b"20 text/plain; CHARSET=\"utf-8\"\r\ncaf\xc3\xa9", "page", "caf\u00e9"),
+                (b"20 text/plain; charset=nonsense\r\nhi", "page", "hi"),
+                (b"20 text/gemini; lang=en\r\nhi", "page", "hi"), (b"20 TEXT/Gemini\r\n# hi", "page", "hi"),
+                (b"20 text/plain\r\n", "page", None), (b"20 application/x-y\r\n\0", "external", None),
+                (b"", "error", "invalid"), (b"hello", "error", "invalid"), (b"2 text/gemini\r\nhi", "error", "invalid"),
+                (b"200 text/gemini\r\nhi", "error", "invalid"), (b"xx a\r\n", "error", "invalid"),
+                ("\u0662\u0660 text/plain\r\nhi".encode(), "error", "invalid"),
+                (b"99 Odd\r\n", "error", "Odd"), (b"00 Odd\r\n", "error", "Odd"), (b"41\r\n", "error", "41"), (b"60 Who?\r\n", "error", "certificate"),
+                (b"30 \r\n", "error", None), (b"30 http://[x/\r\n", "page", "another kind"), (b"30 gemini://\r\n", "error", None),
+                (b"10 " + b"x" * 5000 + b"\r\n", "input", None), (b"44 5\r\n", "error", "44")):
+            with self.subTest(answer=answer[:40]):
+                self.answers["strange"] = answer
+                page, _ = f.fetch(base + "strange")
+                self.assertEqual(page["kind"], kind, page)
+                self.assertNotIn("Internal", page.get("message", ""))
+                if part:
+                    self.assertIn(part, page.get("message") or page["lines"][0]["s"])
+
+    def test_link_lines(self):
+        lines = parse.gemtext("=> a A\n=>a A\n=>\ta\tA b\n=> \t a \t A \n=>a\n=>\n=>\u2003a A\n=> \u2003a\n=> a\u2003b c\n=> ../../x X\n"
+                              "=> //other/x X\n=> ?q X\n#\n##\nEnd", "gemini://h/d/b")
+        self.assertEqual([(l["t"], l["s"], l.get("url")) for l in lines], [
+            ("link", "A", "gemini://h/d/a"), ("link", "A", "gemini://h/d/a"), ("link", "A b", "gemini://h/d/a"),
+            ("link", "A", "gemini://h/d/a"), ("link", "gemini://h/d/a", "gemini://h/d/a"),
+            # Only spaces and tabs separate, see gemini://rawtext.club/~nervuri/tests/spaces.gmi
+            ("text", "=>\u2003a A", None), ("text", "=> \u2003a", None),
+            ("link", "c", "gemini://h/d/a\u2003b"),
+            ("link", "X", "gemini://h/x"), ("link", "X", "gemini://other/x"), ("link", "X", "gemini://h/d/b?q"),
+            ("h1", "", None), ("h2", "", None), ("text", "End", None)])
 
     def test_changed_certificate(self):
         base = self.capsule()

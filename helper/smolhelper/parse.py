@@ -3,6 +3,8 @@
 A line is {"t": kind, "s": text}, where kind is text, pre, h1, h2, h3, quote,
 list or link. Links also carry "url" and "icon" (which 3D object to show).
 """
+import re
+
 from . import urls
 
 GOPHER_ICONS = {
@@ -112,10 +114,13 @@ def gemtext(text, base):
         elif pre:
             lines.append({"t": "pre", "s": clean(raw)})
         elif raw.startswith("=>"):
-            parts = raw[2:].split(None, 1)
-            if parts:
-                url = urls.join(base, parts[0])
-                name = clean(parts[1]).strip() if len(parts) > 1 else ""
+            # Only spaces and tabs separate here, not the other spaces of Unicode.
+            target, *name = re.split(r"[ \t]+", raw[2:].strip(" \t"), maxsplit=1)
+            if target[:1].isspace():
+                lines.append({"t": "text", "s": clean(raw)})
+            elif target:
+                url = urls.join(base, target)
+                name = clean(name[0]).strip() if name else ""
                 lines.append({"t": "link", "s": name or url, "url": url, "icon": icon_for_url(url)})
         elif raw.startswith("#"):
             level = min(len(raw) - len(raw.lstrip("#")), 3)

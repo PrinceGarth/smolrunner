@@ -7,6 +7,7 @@
 local html = {}
 local url = smolrunner.url  -- url.lua has to be loaded first
 
+local SHORT_LINK = 40  -- bytes
 local MAX_LINES = 20000
 local TOO_LONG = "[Page cut off here: too long]"
 
@@ -407,6 +408,7 @@ local function new_writer()
 			visible = true
 			if link then
 				link.named = true
+				link.length = (link.length or 0) + #text
 			end
 		end
 	end
@@ -436,6 +438,17 @@ local function new_writer()
 			return add_preformatted(text)
 		end
 		text = text:gsub("%s+", " ")
+		local link = writer.link
+		if link and link.broken and text ~= " " and text ~= "" then
+			link.broken = nil
+			if (link.length or 0) < SHORT_LINK then
+				text = " " .. text
+			else
+				link.length = 0
+				writer.finish()
+			end
+			text = text:gsub("^ +", " ")
+		end
 		if after_space then
 			text = text:gsub("^ ", "")
 		end
@@ -445,9 +458,16 @@ local function new_writer()
 		end
 	end
 
-	-- Adds a picture that stands in a link, after the line it is in.
+	-- Adds a picture on a line of its own: after the current one, or before it
+	-- if that has no text yet and the picture is not part of a link.
 	function writer.picture(name, target)
-		pictures[#pictures + 1] = {t = "link", s = "Picture: " .. name, url = target, icon = "image"}
+		local list = (visible or writer.link) and pictures or lines
+		list[#list + 1] = {t = "link", s = name, url = target, icon = "image"}
+	end
+
+	-- Ends the line inside a link. Short links stay in one piece.
+	function writer.break_link()
+		writer.link.broken = true
 	end
 
 	-- Adds a name that is not part of the text, such as that of a picture.
@@ -497,7 +517,7 @@ function html.parse(source, address, final)
 	local known = {}             -- href -> address, because resolving is slow
 	local icons, names = {}, {}  -- of addresses, for the same reason
 	local joined = 0             -- bytes
-	local shown = {}             -- addresses of pictures that stood in links
+	local shown = {}             -- addresses of pictures that have a place of their own
 
 	-- The address that something on the page leads to.
 	local function join(ref, from)
@@ -540,6 +560,9 @@ function html.parse(source, address, final)
 			writer.name(("%s (picture: %s)"):format(name_of(link.url), link.picture), link)
 		end
 		writer.link = nil
+		if link and link.broken then
+			writer.finish()
+		end
 	end
 
 	local function named_link(target, name, icon)
@@ -550,6 +573,9 @@ function html.parse(source, address, final)
 	local function picture(attrs)
 		local target = resolve(attrs.src)
 		local alt = tidy(attrs.alt or "")
+		if not alt:find("[%w\128-\255]") then
+			alt = ""  -- such as "." or "*"
+		end
 		if is_within(attrs, DOT) then
 			return
 		elseif writer.link then
@@ -562,10 +588,16 @@ function html.parse(source, address, final)
 			-- button or a small version of the picture that the link leads to.
 			if target and writer.link.icon ~= "image" and not shown[target] and not is_within(attrs, BUTTON) then
 				shown[target] = true
-				writer.picture(alt ~= "" and alt or name_of(target), target)
+				writer.picture("Picture: " .. (alt ~= "" and alt or name_of(target)), target)
 			end
-		elseif target then
-			named_link(target, alt, "image")
+		elseif target and not shown[target] then
+			shown[target] = true
+			if alt ~= "" then
+				named_link(target, alt, "image")
+			else
+				-- A file name must not end up in the middle of a sentence.
+				writer.picture(name_of(target), target)
+			end
 		end
 	end
 
@@ -679,7 +711,11 @@ function html.parse(source, address, final)
 				end
 			end
 		elseif name == "br" then
-			writer.finish(writer.pre > 0)
+			if writer.link and writer.pre == 0 then
+				writer.break_link()
+			else
+				writer.finish(writer.pre > 0)
+			end
 		elseif name:find("^h[1-6]$") then
 			writer.heading = "h" .. math.min(3, tonumber(name:sub(2)))
 		elseif name == "li" then

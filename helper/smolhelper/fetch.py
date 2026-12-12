@@ -236,7 +236,7 @@ class Fetcher:
         header, sep, body = data.partition(b"\n")
         header = header.decode("utf-8", "replace").rstrip("\r")
         status, _, meta = header.partition(" ")
-        if not sep or len(status) != 2 or not status.isdigit():
+        if not sep or len(status) != 2 or not (status.isascii() and status.isdigit()):
             raise FetchError("The server sent an invalid answer")
         return status, parse.clean(meta).strip(), body
 
