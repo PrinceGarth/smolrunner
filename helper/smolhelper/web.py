@@ -14,6 +14,7 @@ from .fetch import MAX_BYTES, MAX_REDIRECTS, TIMEOUT, FetchError
 PORTS = {"http": 80, "https": 443}
 TOO_LARGE = f"The file is larger than {MAX_BYTES // 1024 // 1024} MB"
 TOO_SLOW = "The server took too long to answer"
+MULTIBYTE = re.compile(rb"[\xc2-\xf4][\x80-\xbf]")
 META_CHARSET = re.compile(rb"<meta[^>]{0,500}?charset\s*=\s*[\"']?\s*([\w:.-]+)", re.IGNORECASE)
 # Browsers read these as Windows-1252, because that is what they usually are.
 LATIN = {"iso-8859-1", "iso8859-1", "latin1", "latin-1", "us-ascii", "ascii"}
@@ -46,10 +47,12 @@ def split(url):
 def decode(data, charset):
     if data.startswith(b"\xef\xbb\xbf"):
         charset, data = "utf-8", data[3:]
-    elif not charset:
-        found = META_CHARSET.search(data[:4096])
-        charset = found and found[1].decode()
-    charset = (charset or "").strip().lower()
+    found = META_CHARSET.search(data[:4096])
+    said = found[1].decode().lower() if found else ""
+    charset = (charset or said).strip().lower()
+    if charset in ("utf-8", "utf8") and not MULTIBYTE.search(data) and not data.isascii():
+        # It says UTF-8, but has never been.
+        charset = said if said not in ("", "utf-8", "utf8") else "cp1252"
     if charset in LATIN:
         charset = "cp1252"
     try:

@@ -53,7 +53,17 @@ same(html.decode("\239\187\191x"), "x")
 same(html.decode("caf\233 \147x\148"), "caf\195\169 \226\128\156x\226\128\157")
 same(html.decode("caf\195\169"), "caf\195\169")
 same(html.decode('<meta charset="iso-8859-1">\195\169'), '<meta charset="iso-8859-1">\195\131\194\169')
-same(html.decode('<meta charset=utf-8>\233'), '<meta charset=utf-8>\239\191\189')
+same(html.decode('<meta charset=utf-8>\195\169\233'), '<meta charset=utf-8>\195\169\239\191\189')
+-- Some pages say UTF-8 but have never been.
+same(html.decode('<meta charset=utf-8>caf\233'), '<meta charset=utf-8>caf\195\169')
+-- Other languages
+same(html.decode('<meta charset=iso-8859-2>polsk\177 wersj\234'), '<meta charset=iso-8859-2>polską wersję')
+same(html.decode('<meta charset=windows-1250>\185\156 \147'), '<meta charset=windows-1250>ąś “')
+same(html.decode('<meta charset=windows-1251>\204\232\240'), '<meta charset=windows-1251>Мир')
+same(html.decode('<meta charset=KOI8-R>\237\201\210'), '<meta charset=KOI8-R>Мир')
+same(html.decode('<meta charset=iso-8859-7>\225\226'), '<meta charset=iso-8859-7>αβ')
+same(html.decode('<meta charset=iso-8859-9>\240\254'), '<meta charset=iso-8859-9>ğş')
+same(html.decode('<meta charset=iso-8859-15>\164'), '<meta charset=iso-8859-15>€')
 -- Review Focus 2: broken markup
 same(show("a < b <p>c"), "text:a < b|text:c")
 same(show("a<!-- never closed"), "text:a")

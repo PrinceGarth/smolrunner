@@ -63,22 +63,54 @@ local function utf8_length(s, i)
 	end
 end
 
--- Returns s with broken characters replaced, and whether there were any.
+-- Returns s with broken characters replaced, and how many were broken and how many not.
 local function repair_utf8(s)
-	local out, start, broken = {}, 1, false
+	local out, start, broken, good = {}, 1, 0, 0
 	local i = s:find("[\128-\255]")
 	while i do
 		local length = utf8_length(s, i)
 		if not length then
-			broken = true
+			broken = broken + 1
 			out[#out + 1] = s:sub(start, i - 1)
 			out[#out + 1] = UNKNOWN
 			start = i + 1
+		else
+			good = good + 1
 		end
 		i = s:find("[\128-\255]", i + (length or 1))
 	end
 	out[#out + 1] = s:sub(start)
-	return table.concat(out), broken
+	return table.concat(out), broken, good
+end
+
+-- The bytes 128 to 255 of other character sets.
+local CHARSETS = {
+	cp1250 = "€�‚�„…†‡�‰Š‹ŚŤŽŹ�‘’“”•–—�™š›śťžź\194\160ˇ˘Ł¤Ą¦§¨©Ş«¬\194\173®Ż°±˛ł´µ¶·¸ąş»Ľ˝ľż"
+		.. "ŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢßŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙",
+	latin2 = "€�‚�„…†‡�‰Š‹ŚŤŽŹ�‘’“”•–—�™š›śťžź\194\160Ą˘Ł¤ĽŚ§¨ŠŞŤŹ\194\173ŽŻ°ą˛ł´ľśˇ¸šşťź˝žż"
+		.. "ŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢßŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙",
+	cp1251 = "ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏђ‘’“”•–—�™љ›њќћџ\194\160ЎўЈ¤Ґ¦§Ё©Є«¬\194\173®Ї°±Ііґµ¶·ё№є»јЅѕї"
+		.. "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя",
+	koi8 = "─│┌┐└┘├┤┬┴┼▀▄█▌▐░▒▓⌠■∙√≈≤≥\194\160⌡°²·÷═║╒ёє╔ії╗╘╙╚╛ґ╝╞╟╠╡ЁЄ╣ІЇ╦╧╨╩╪Ґ╬©"
+		.. "юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧЪ",
+	cp1253 = "€�‚ƒ„…†‡�‰�‹�����‘’“”•–—�™�›����\194\160΅Ά£¤¥¦§¨©�«¬\194\173®―°±²³΄µ¶·ΈΉΊ»Ό½ΎΏ"
+		.. "ΐΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡ�ΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψωϊϋόύώ�",
+	cp1254 = "€�‚ƒ„…†‡ˆ‰Š‹Œ����‘’“”•–—˜™š›œ��Ÿ\194\160¡¢£¤¥¦§¨©ª«¬\194\173®¯°±²³´µ¶·¸¹º»¼½¾¿"
+		.. "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏĞÑÒÓÔÕÖ×ØÙÚÛÜİŞßàáâãäåæçèéêëìíîïğñòóôõö÷øùúûüışÿ",
+	latin9 = "€�‚ƒ„…†‡ˆ‰Š‹Œ�Ž��‘’“”•–—˜™š›œ�žŸ\194\160¡¢£€¥Š§š©ª«¬\194\173®¯°±²³Žµ¶·ž¹º»ŒœŸ¿"
+		.. "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ",
+}
+for name, characters in pairs(CHARSETS) do
+	local set, byte = {}, 128
+	for character in characters:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+		set[string.char(byte)], byte = character, byte + 1
+	end
+	CHARSETS[name] = set
+end
+for alias, name in pairs({["windows-1250"] = "cp1250", ["iso-8859-2"] = "latin2", ["windows-1251"] = "cp1251",
+		["koi8-r"] = "koi8", ["koi8-u"] = "koi8", ["windows-1253"] = "cp1253", ["iso-8859-7"] = "cp1253",
+		["windows-1254"] = "cp1254", ["iso-8859-9"] = "cp1254", ["iso-8859-15"] = "latin9"}) do
+	CHARSETS[alias] = CHARSETS[name]
 end
 
 local UTF8 = {["utf-8"] = true, utf8 = true}
@@ -90,9 +122,12 @@ function html.decode(bytes)
 		return (repair_utf8(bytes:sub(4)))
 	end
 	local charset = bytes:sub(1, 4096):lower():match("<meta[^>]-charset%s*=%s*[\"']?%s*([%w_:.-]+)")
-	if not LATIN[charset] then
-		local text, broken = repair_utf8(bytes)
-		if UTF8[charset] or not broken then
+	if CHARSETS[charset] then
+		return (bytes:gsub("[\128-\255]", CHARSETS[charset]))
+	elseif not LATIN[charset] then
+		local text, broken, good = repair_utf8(bytes)
+		-- Some pages say that they are UTF-8, but have never been.
+		if broken == 0 or UTF8[charset] and good > 0 then
 			return text
 		end
 	end
