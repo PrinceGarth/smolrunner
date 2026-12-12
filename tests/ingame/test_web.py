@@ -24,6 +24,7 @@ PAGES = {
     "/moving.gif": (200, {"Content-Type": "image/gif"}, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\xff\x00"
                     + b"".join(b"!\xf9\x04\x00\x14\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02" + pixel
                                + b"\x01\x00" for pixel in (b"D", b"L")) + b";"),
+    "/note": (200, {}, b"<p><a href=two.html>A file without an ending</a>"),
     "/linked": (200, {}, b"<a href='/two.html'><img src='/moving.gif'></a>"),
 }
 
@@ -64,6 +65,13 @@ class Game(unittest.TestCase):
 
 class WebPages(Game):
     """What works the same with and without the helper."""
+
+    def test_file_without_ending(self):
+        """It looks like a folder that the server forwarded to."""
+        self.open(self.base + "/note")
+        self.expect_address(self.base + "/note")
+        self.player.click_link(1)
+        self.expect_address(self.base + "/two.html")
 
     def test_page(self):
         self.open(self.base + "/")

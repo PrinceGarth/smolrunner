@@ -204,6 +204,15 @@ same(links('<img src="chrome-extension://abc/x.png"><iframe src="ms-app://x/y"><
 same(links("<h1>Hi</h1>&nbsp;&nbsp;<a href=a>Home</a><br>&nbsp;<b>&nbsp;</b> <a href=b>&nbsp;News</a>"),
 	"Home>http://h/a/a>web|News>http://h/a/b>web")
 same(html.parse("&nbsp;&nbsp;<a href=a>Home</a>", B).lines[1].t, "link")
+-- A link to the page itself leads nowhere, whichever way the address is written.
+same(html.parse("<p><a href='/a/'>Here</a>", "http://h/a").lines[1].t, "text")
+same(html.parse("<link rel=canonical href='https://h/'><p><a href='https://h/'>Here</a>", "http://h/").lines[1].t, "text")
+same(html.parse("<p><a href='/a/'>There</a>", "http://h/a", true).lines[1].t, "link")
+-- Some sites name their front page as the address of every page. That is no help.
+local front = html.parse("<link rel=canonical href='http://h/'><p><a href=c.html>C</a><p><a href='/'>Home</a>", "http://h/a/b.html")
+same(front.canonical, nil)
+same(front.lines[1].url, "http://h/a/c.html")
+same(front.lines[2].url, "http://h/")
 same(show("<p>&nbsp;<b> a</b>"), "text:a")
 same(show("<pre>  <b>a</b></pre>"), "pre:  a")
 -- Links that are only a query belong to the page itself, whatever its folder is.

@@ -28,7 +28,7 @@ dofile(mod .. "html.lua")
 
 local site, requested = {}, {}
 local http = {fetch = function(request, callback)
-	requested[#requested + 1] = request.url
+	requested[#requested + 1] = (request.method == "HEAD" and "HEAD " or "") .. request.url
 	local answer = site[request.url] or {0, "", "Could not resolve host"}
 	callback({code = answer[1], data = answer[2], succeeded = not answer[3], timeout = answer[3] == "timeout",
 		error = answer[3], completed = true})
@@ -115,6 +115,47 @@ same(open("http://h/self.html").kind, "page")
 site["http://h/moved.html"] = refresh("0;url=gopher://g/1/x")
 page = open("http://h/moved.html")
 assert(page.kind == "page" and #page.lines == 1 and page.lines[1].t == "link" and page.lines[1].url == "gopher://g/1/x")
+
+-- Is "/note" a file, or was it forwarded to the folder "/note/"? Luanti does not
+-- tell, so the first thing on the page whose address depends on it is looked up.
+local body = "<a href='/abs'>a</a> <a href='mailto:x@y'>m</a> <a href='?q'>q</a> <img src=pic.gif alt=P> <a href=b>b</a>"
+local function links_of(address)
+	requested = {}
+	local out = {}
+	for _, line in ipairs(open(address).lines) do
+		out[#out + 1] = line.url
+		for _, span in ipairs(line.spans or {}) do
+			out[#out + 1] = span.url
+		end
+	end
+	return table.concat(out, " "), table.concat(requested, " ")
+end
+local links, asked_for
+local function check_links(address, folder, requests)
+	links, asked_for = links_of(address)
+	assert(links:find(folder .. "pic.gif", 1, true) and links:find(folder .. "b", 1, true), links)
+	same(asked_for, requests)
+end
+site["http://n/note"], site["http://n/pic.gif"] = {200, body}, {200, ""}
+check_links("http://n/note", "http://n/", "http://n/note HEAD http://n/note/pic.gif HEAD http://n/pic.gif")
+site["http://n/dir"], site["http://n/dir/pic.gif"] = {200, body}, {200, ""}
+check_links("http://n/dir", "http://n/dir/", "http://n/dir HEAD http://n/dir/pic.gif")
+-- If neither is there, or the server does not like the question, it stays a folder.
+site["http://m/note"], site["http://m/note/pic.gif"], site["http://m/pic.gif"] = {200, body}, {405, ""}, {405, ""}
+check_links("http://m/note", "http://m/note/", "http://m/note HEAD http://m/note/pic.gif HEAD http://m/pic.gif")
+-- No question if the answer is known or does not matter.
+site["http://n/note.html"], site["http://n/d/"] = {200, body}, {200, body}
+check_links("http://n/note.html", "http://n/", "http://n/note.html")
+check_links("http://n/d/", "http://n/d/", "http://n/d/")
+site["http://n/based"], site["http://n/named"] = {200, "<base href='/x/'>" .. body}, {200, "<link rel=canonical href='/y/'>" .. body}
+check_links("http://n/based", "http://n/x/", "http://n/based")
+check_links("http://n/named", "http://n/y/", "http://n/named")
+site["http://n/flat"] = {200, "<a href='/abs'>a</a> <a href='?q'>q</a> <a href='http://o/'>o</a> <a href='#x'>x</a>"}
+links, asked_for = links_of("http://n/flat")
+same(asked_for, "http://n/flat")
+-- The address that a page forwards to can depend on it too.
+site["http://n/old"], site["http://n/new.html"] = refresh("0;url=new.html"), {200, "<p>x"}
+same(open("http://n/old").url, "http://n/new.html")
 
 -- Nothing readable
 site["http://h/js"] = {200, "<title>App</title><script>app()</script><div id=root></div>"}

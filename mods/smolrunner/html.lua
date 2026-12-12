@@ -516,8 +516,21 @@ local function plain_host(address)
 	return (host_of(address):lower():gsub("^www%.", ""))
 end
 
--- HTML -> {title, lines, canonical (the address the page gives itself), refresh = {url, delay}}. source must be UTF-8. final
--- tells whether address is where the page really came from, after redirects.
+-- Luanti does not tell us where a redirect led, but many pages name their own
+-- address. It is not used if it says less than the one that was asked for:
+-- some sites name their front page everywhere, or leave out the search words.
+local function is_better(canonical, address)
+	local function says_less(pattern)
+		return address:find(pattern) and not canonical:find(pattern)
+	end
+	return canonical:find("^https?:") and plain_host(canonical) == plain_host(address)
+		and not says_less("^%a+://[^/?]+/[^?]") and not says_less("%?.")
+end
+
+-- HTML -> {title, lines, canonical (the address the page gives itself), refresh = {url, delay},
+-- guess = {folder, file}}. source must be UTF-8. final tells whether address is where the page
+-- really came from, after redirects. If not, the page may be in a folder of that name. guess then
+-- has the address of something on the page, if it is one and if it is not.
 function html.parse(source, address, final)
 	local lower = source:lower()
 	local writer = new_writer()
@@ -525,7 +538,9 @@ function html.parse(source, address, final)
 	local pos = 1
 	local hidden, depth          -- the hidden element we are in
 	local never_closed = {}      -- names whose end tag does not come any more
-	local base = final and address or url.folder_guess(address)
+	local folder = not final and url.folder_guess(address)
+	local base = folder or address
+	local guessing = folder and folder ~= address:gsub("[?#].*", "")
 	local has_base = false       -- whether the page names its base itself
 	local has_canonical = false
 	local here = url.join(address, "")
@@ -541,7 +556,12 @@ function html.parse(source, address, final)
 		-- The guessed folder only matters for names of files.
 		from = from or not has_base and ref:find("^%s*%?") and address or base
 		joined = joined + #from + #ref
-		return joined <= MAX_ADDRESSES and url.join(from, ref) or nil
+		local target = joined <= MAX_ADDRESSES and url.join(from, ref) or nil
+		if guessing and target and from == folder and not page.guess and not ref:find("?", 1, true) then
+			local other = url.join(address, ref)
+			page.guess = other and other ~= target and target ~= folder and {folder = target, file = other} or nil
+		end
+		return target
 	end
 
 	local function icon_of(target)
@@ -560,7 +580,7 @@ function html.parse(source, address, final)
 		end
 		if known[ref] == nil then
 			local target = join(entities(ref, true))
-			known[ref] = target ~= here and target or false
+			known[ref] = target ~= here and target ~= folder and target ~= page.canonical and target or false
 		end
 		return known[ref] or nil
 	end
@@ -568,6 +588,7 @@ function html.parse(source, address, final)
 	local function set_base(target)
 		if target and not url.is_foreign(target) then
 			base, known = target, {}
+			guessing, page.guess = false, nil
 		end
 	end
 
@@ -772,7 +793,7 @@ function html.parse(source, address, final)
 			if not final and not has_canonical and (attrs.rel or ""):lower() == "canonical" and attrs.href then
 				has_canonical = true
 				local target = join(entities(attrs.href, true), address)
-				if target and here and target:find("^https?:") and plain_host(target) == plain_host(here) then
+				if target and here and is_better(target, here) then
 					page.canonical = target
 					if not has_base then
 						set_base(target)

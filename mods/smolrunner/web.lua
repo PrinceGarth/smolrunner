@@ -140,17 +140,34 @@ local function fetch(address, callback)
 	end)
 end
 
--- Luanti does not tell us where a redirect led, but many pages name their own
--- address. It is not used if it says less than the one that was asked for:
--- some sites name their front page everywhere, or leave out the search words.
-local function better_address(address, canonical)
-	local function says_less(pattern)
-		return address:find(pattern) and not canonical:find(pattern)
-	end
-	if not canonical or says_less("^%a+://[^/?]+/[^?]") or says_less("%?.") then
-		return address
-	end
-	return canonical
+-- Whether there is something at this address, without loading it.
+local function exists(address, callback)
+	http.fetch({url = address, method = "HEAD", timeout = 10, quiet = true}, function(result)
+		callback(result.succeeded and result.code < 400)
+	end)
+end
+
+-- Reads a page that Luanti fetched. Was "/photos" forwarded to the folder
+-- "/photos/"? Usually, but some sites (all on Neocities) have files without an
+-- ending. If it matters for a link, ask the server where that really leads.
+local function read_fetched(answer, kind, callback)
+	read_lines(answer.data, kind, answer.url, false, true, function(result)
+		local guess = result.guess
+		if not guess then
+			return callback(result)
+		end
+		exists(guess.folder, function(is_folder)
+			if is_folder then
+				return callback(result)
+			end
+			exists(guess.file, function(is_file)
+				if is_file then
+					return read_lines(answer.data, kind, answer.url, true, true, callback)
+				end
+				callback(result)
+			end)
+		end)
+	end)
 end
 
 local function open(address, refreshes, callback)
@@ -164,10 +181,10 @@ local function open(address, refreshes, callback)
 		end
 		local final = answer.text ~= nil
 		local page = {kind = "page", format = kind, url = answer.url}
-		read_lines(answer.text or answer.data, kind, answer.url, final, not final, function(result)
+		local function show(result)
 			local target = result.refresh and result.refresh.delay <= MAX_REFRESH_DELAY and result.refresh.url
 			if not target or target == answer.url or target == address then
-				page.url = final and page.url or better_address(page.url, result.canonical)
+				page.url = result.canonical or page.url
 				return callback(finish(page, result, kind == "html" and NOTHING_READABLE or "This page is empty."))
 			elseif not target:find("^https?://") then
 				page.lines = {{t = "link", s = target, url = target}}
@@ -177,7 +194,11 @@ local function open(address, refreshes, callback)
 				return callback(error_page(address, "The page forwards too many times."))
 			end
 			open(target, refreshes + 1, callback)
-		end)
+		end
+		if final then
+			return read_lines(answer.text, kind, answer.url, true, false, show)
+		end
+		read_fetched(answer, kind, show)
 	end)
 end
 
