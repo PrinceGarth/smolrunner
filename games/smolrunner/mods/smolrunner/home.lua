@@ -3,6 +3,9 @@ local storage = core.get_mod_storage()
 local home = {URL = "about:home", BOOKMARKS = "about:bookmarks"}
 
 local STARTERS = {
+	{"The small web"},
+	{"Wiby: search the small web", "https://wiby.me/", "web"},
+	{"Surprise me: a random small site", "https://wiby.me/surprise/", "web"},
 	{"Gopherspace"},
 	{"Floodgap: the heart of Gopherspace", "gopher://gopher.floodgap.com/", "menu"},
 	{"Veronica-2: search Gopherspace", "gopher://gopher.floodgap.com/7/v2/vs", "search"},
@@ -43,6 +46,8 @@ end
 local function icon_for(url)
 	if url:find("^gemini:") then
 		return "capsule"
+	elseif url:find("^https?:") then
+		return "web"
 	end
 	return url:find("^gopher://[^/]*/7") and "search" or "menu"
 end
@@ -71,7 +76,8 @@ function home.page()
 	end
 	return {
 		kind = "page", format = "home", url = home.URL, title = "smolrunner", lines = lines,
-		sign = "Click things to open them, even from afar. Walk into a terrace to step up. Bridges lead back and forward. Press K to fly.",
+		sign = not smolrunner.fetcher.can_fetch and smolrunner.fetcher.NO_NETWORK
+			or "Click things to open them, even from afar. Walk into a terrace to step up. Bridges lead back and forward. Press K to fly.",
 	}
 end
 

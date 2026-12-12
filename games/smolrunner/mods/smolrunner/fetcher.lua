@@ -1,23 +1,54 @@
--- Talks to the local helper program. The HTTP table must not leak to other
--- mods, so it is passed in and kept local to this file.
+-- Gets pages, through the local helper program if there is one. The HTTP table
+-- must not leak to other mods, so it is passed in and kept local to this file
+-- and web.lua.
 local http = ...
 local base = core.settings:get("smolrunner_helper_url") or "http://127.0.0.1:7071"
-local headers = {"X-Smolrunner-Token: " .. (core.settings:get("smolrunner_token") or "")}
+local token = core.settings:get("smolrunner_token") or ""
+local headers = {"X-Smolrunner-Token: " .. token}
 
-local fetcher = {}
+local fetcher = {
+	can_fetch = http ~= nil,
+	has_helper = token ~= "",  -- the launcher sets it
+	NO_NETWORK = "This game may not use the network yet. In Luanti's settings, turn on \"Show advanced settings\", "
+		.. "search for \"http\" and add smolrunner to \"HTTP mods\". Then start the game again. "
+		.. "The setting is called secure.http_mods.",
+}
+
+local NEEDS_HELPER = "This address needs the smolrunner helper, a small program that is installed separately. "
+	.. "You can get it at https://github.com/PrinceGarth/smolrunner"
+
+local function error_page(url, message)
+	return {kind = "error", url = url, message = message}
+end
 
 local function get(path, callback)
 	http.fetch({url = base .. path, timeout = 30, extra_headers = headers}, callback)
 end
 
+-- callback gets the helper's answer, or a page of kind "error".
+local function ask_helper(path, url, callback)
+	get(path, function(res)
+		local answer = res.succeeded and res.code == 200 and core.parse_json(res.data)
+		if type(answer) == "table" then
+			callback(answer)
+		elseif res.timeout then
+			callback(error_page(url, "The network helper did not answer in time."))
+		else
+			callback(error_page(url, "The network helper is not running. Start the game with the smolrunner launcher."))
+		end
+	end)
+end
+
+local web = assert(loadfile(core.get_modpath("smolrunner") .. "/web.lua"))(http, fetcher.has_helper and ask_helper or nil)
+
 -- callback(page); failures arrive as a page of kind "error".
 function fetcher.page(url, query, accept, callback)
-	local function fail(message)
-		callback({kind = "error", url = url, message = message})
-	end
 	if not http then
-		return fail("This game may not use the network. Start it with the smolrunner launcher, "
-			.. "or add smolrunner to the setting secure.http_mods.")
+		return callback(error_page(url, fetcher.NO_NETWORK))
+	elseif url:lower():find("^https?://") then
+		return web.open(url, callback)
+	elseif not fetcher.has_helper then
+		return callback(error_page(url, NEEDS_HELPER))
 	end
 	local path = "/page?url=" .. core.urlencode(url)
 	if query then
@@ -26,15 +57,11 @@ function fetcher.page(url, query, accept, callback)
 	if accept then
 		path = path .. "&accept=" .. core.urlencode(accept)
 	end
-	get(path, function(res)
-		local page = res.succeeded and res.code == 200 and core.parse_json(res.data)
-		if type(page) == "table" then
-			callback(page)
-		elseif res.timeout then
-			fail("The network helper did not answer in time.")
-		else
-			fail("The network helper is not running. Start the game with the smolrunner launcher.")
+	ask_helper(path, url, function(page)
+		if page.source then
+			return web.render(page, true, callback)
 		end
+		callback(page)
 	end)
 end
 

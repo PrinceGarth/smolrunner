@@ -96,7 +96,7 @@ local function fetch(address, callback)
 	if ask_helper then
 		return ask_helper("/web?url=" .. core.urlencode(address), address, callback)
 	end
-	http.fetch({url = address, timeout = TIMEOUT}, function(result)
+	http.fetch({url = address, timeout = TIMEOUT, quiet = true}, function(result)
 		if result.timeout then
 			callback(error_page(address, "The server took too long to answer."))
 		elseif not result.succeeded then

@@ -237,6 +237,9 @@ function nav.open(player, url, opts)
 	if not state or url == "" then
 		return
 	end
+	if not fetcher.has_helper and not url:find("://", 1, true) and not url:find("^about:") then
+		url = "https://" .. url  -- the helper would make it a Gopher address
+	end
 	-- Clicking again while a slow server answers must not start all over.
 	local simple = not (opts.query or opts.accept or opts.fresh)
 	if simple and state.loading == url and state.loading_request == state.request then

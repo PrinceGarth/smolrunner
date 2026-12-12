@@ -169,7 +169,7 @@ function reader.input(name, page)
 end
 
 function reader.address(name, current)
-	show(name, {address = true}, ("size[14,3.8]set_focus[address]box[0.5,1.4;13,0.9;#26345a]field[0.5,1.4;13,0.9;address;Gopher, Gemini or Nex address;%s]")
+	show(name, {address = true}, ("size[14,3.8]set_focus[address]box[0.5,1.4;13,0.9;#26345a]field[0.5,1.4;13,0.9;address;Web, Gopher, Gemini or Nex address;%s]")
 		:format(esc(current or ""))
 		.. "button_exit[0.5,2.6;3,0.8;go;Go]button_exit[10.5,2.6;3,0.8;quit;Cancel]")
 end
@@ -178,7 +178,7 @@ function reader.external(name, page)
 	local web = page.url:find("^https?://%S+$")
 	show(name, {}, "size[14,5.2]"
 		.. ("label[0.5,0.6;%s]"):format(esc(page.title))
-		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(web and "This link leads to the web."
+		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(web and "This cannot be shown here. You can open it in your web browser."
 			or "This kind of link cannot be shown here. Copy its address to open it in another program.")
 		.. ("box[0.5,2.7;13,0.9;#26345a]field[0.5,2.7;13,0.9;copy;Address;%s]"):format(esc(page.url))
 		.. (web and ("button_url[0.5,4;4.5,0.8;web;Open in web browser;%s]"):format(esc(page.url)) or "")

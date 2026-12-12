@@ -1,0 +1,5 @@
+#    Let players open web pages on a server that runs without the smolrunner helper.
+#    The server then fetches any address a player asks for. That includes devices and
+#    services in the server's own network that are not reachable from the internet.
+#    Not needed for playing alone.
+smolrunner_web_without_helper (Web pages on shared servers without the helper) bool false

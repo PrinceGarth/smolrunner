@@ -5,6 +5,7 @@ in every test environment), software rendering, and a small preloaded library
 (input_shim.c, needs gcc) that feeds key presses and mouse clicks to a client.
 """
 import glob
+import http.server
 import os
 import signal
 import socketserver
@@ -38,6 +39,12 @@ core.show_formspec = function(name, formname, form)
 	FORM[name] = form
 	return show_formspec(name, formname, form)
 end
+-- As if the player had clicked something in the open window.
+rawset(_G, "FIELDS", function(name, fields)
+	for _, handler in ipairs(core.registered_on_player_receive_fields) do
+		if handler(PL(name), "smolrunner:form", fields) then return end
+	end
+end)
 rawset(_G, "WALK", function(name, side, left)
 	local player = PL(name)
 	if player and left > 0 then
@@ -85,6 +92,25 @@ def serve(answer, tls=None):
     return server
 
 
+def serve_http(pages):
+    """Serve {path: (status, headers, body)} on a free port; returns the server."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            status, headers, body = pages.get(self.path, (404, {}, b"<p>Not here"))
+            self.send_response(status)
+            for name, value in {"Content-Type": "text/html", "Content-Length": str(len(body)), **headers}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 class FakeGopher(socketserver.ThreadingTCPServer):
     """Every address is a menu with six links to deeper addresses."""
     daemon_threads = True
@@ -102,6 +128,8 @@ class FakeGopher(socketserver.ThreadingTCPServer):
 
 
 class Rig:
+    games = ROOT / "games"
+
     def __init__(self, port=31234):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.dir, self.port, self.processes = Path(self.tmp.name), port, []
@@ -134,15 +162,26 @@ class Rig:
         self.processes.append(process)
         return process
 
-    def start_server(self):
+    def start_server(self, helper=True, http=True):
+        """Start through the launcher, or as a plain Luanti game without the helper."""
         self.world = self.dir / "data/world"
         mod = self.world / "worldmods/smoltest"
         mod.mkdir(parents=True)
         (mod / "mod.conf").write_text("name = smoltest\ndepends = smolrunner\n")
         (mod / "init.lua").write_text(TEST_MOD)
-        self.server = self.start([sys.executable, str(ROOT / "smolrunner"), "--server", "--port", str(self.port),
-                                  "--allow-private", "--no-helper-sandbox", "--engine", str(self.engine),
-                                  "--data", str(self.dir / "data")], "server.log")
+        if helper:
+            command, env = [sys.executable, str(ROOT / "smolrunner"), "--server", "--port", str(self.port),
+                            "--allow-private", "--no-helper-sandbox", "--engine", str(self.engine),
+                            "--data", str(self.dir / "data")], {}
+        else:
+            (self.world / "world.mt").write_text("gameid = smolrunner\nworld_name = world\nbackend = dummy\n")
+            conf = self.dir / "data/luanti.conf"
+            conf.write_text("smolrunner_web_without_helper = true\n"
+                            + ("secure.http_mods = smolrunner\n" if http else ""))
+            command = [str(self.engine), "--server", "--port", str(self.port), "--config", str(conf),
+                       "--world", str(self.world), "--gameid", "smolrunner"]
+            env = {"LUANTI_GAME_PATH": str(self.games), "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}
+        self.server = self.start(command, "server.log", env={**os.environ, **env})
         assert self.lua("return 'ready'") == "ready"
 
     def lua(self, code, timeout=30):

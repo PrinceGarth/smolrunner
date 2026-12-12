@@ -4,7 +4,11 @@ local http = core.request_http_api and core.request_http_api()
 
 smolrunner = {}
 local path = core.get_modpath("smolrunner")
-smolrunner.url = dofile(path .. "/url.lua")
+-- These two also run in the async environment, where big pages are read.
+for _, file in ipairs({"/url.lua", "/html.lua"}) do
+	dofile(path .. file)
+	core.register_async_dofile(path .. file)
+end
 smolrunner.layout = dofile(path .. "/layout.lua")
 smolrunner.label = dofile(path .. "/label.lua")
 smolrunner.home = dofile(path .. "/home.lua")
