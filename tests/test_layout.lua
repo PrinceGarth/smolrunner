@@ -41,6 +41,19 @@ assert(name_of("here", "http://h/a.html", "a.html (picture: b.gif)") == "a.html 
 assert(#name_of("here", "http://h/" .. ("a"):rep(300)) < 60)
 assert(layout.hint("gopher://h/1/docs/") == "docs" and layout.hint("http://h.org/") == "h.org")
 
+-- Sometimes only the big first letter of a name is the link.
+local function first_names(...)
+	local names = {}
+	for _, x in ipairs(layout.exhibits({url = "http://h/", format = "html", lines = {{t = "text", s = "x", spans = {...}}}})) do
+		names[#names + 1] = x.name
+	end
+	return table.concat(names, "|")
+end
+assert(first_names({s = "F", url = "http://h/a"}, {s = "RANK TALK "}, {s = "B", url = "http://h/b"}) == "FRANK TALK|B")
+assert(first_names({s = "F", url = "http://h/a"}, {s = " and more"}) == "F")
+assert(first_names({s = "Cat", url = "http://h/a"}, {s = "s are nice"}) == "Cat")
+assert(first_names({s = "1", url = "http://h/a"}, {s = "st"}) == "1")
+
 -- Long pages are split without losing or repeating anything.
 local long = {url = "gopher://h/", lines = {}}
 for i = 1, 301 do long.lines[i] = link("n" .. i) end

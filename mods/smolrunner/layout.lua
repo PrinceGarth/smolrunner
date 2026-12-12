@@ -26,8 +26,13 @@ local function links_of(line)
 		return {line}
 	end
 	local out = {}
-	for _, span in ipairs(line.spans or {}) do
+	for i, span in ipairs(line.spans or {}) do
 		if span.url then
+			local following = line.spans[i + 1]
+			if span.s:find("^%a$") and following and not following.url and following.s:find("^%a") then
+				-- Only the big first letter is the link.
+				span = {s = span.s .. following.s, url = span.url, icon = span.icon}
+			end
 			out[#out + 1] = span
 		end
 	end
