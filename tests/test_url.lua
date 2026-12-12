@@ -35,6 +35,9 @@ same(url.join("http://h.org", "x"), "http://h.org/x")
 same(url.join("gopher://h.org/h/a/b.html", "c.html"), nil)
 same(url.join("gopher://h.org/h/a/b.html", "http://x.org/"), "http://x.org/")
 
+same(url.join("", "HTTP://Me:PassWord@H.org/A b"), "http://Me:PassWord@h.org/A%20b")
+same(url.join("http://Me:Pass@h.org/a", "b"), "http://Me:Pass@h.org/b")
+
 same(url.parent("http://h.org/a/b.html"), "http://h.org/a/")
 same(url.parent("http://h.org/a/"), "http://h.org/")
 same(url.parent("http://h.org/?q=1"), nil)

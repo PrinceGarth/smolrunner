@@ -18,6 +18,14 @@ assert(e[3].number == 2)
 assert(e[4].name == "Heading")
 assert(e[6].name == "Привет")
 
+-- A link that comes again keeps its place, but may have a better name there.
+local again = layout.exhibits({url = "http://h/", format = "html", lines = {
+	{t = "link", s = "x (picture: c.gif)", url = "http://h/x", made_up = true}, link("b"),
+	{t = "link", s = "My cat", url = "http://h/x"},
+	{t = "link", s = "Other words", url = "http://h/x"},
+}})
+assert(#again == 2 and again[1].name == "My cat" and again[2].name == "b")
+
 -- Long pages are split without losing or repeating anything.
 local long = {url = "gopher://h/", lines = {}}
 for i = 1, 301 do long.lines[i] = link("n" .. i) end

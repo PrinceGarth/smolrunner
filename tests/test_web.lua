@@ -200,10 +200,17 @@ answers["http://h/go"] = {url = "http://h/go", type = "text/html", text = refres
 same(open("http://h/go").url, "http://h/me")
 same(#requested, 0)
 
+-- What people type is not always a proper address.
+allowed, singleplayer, web = false, true, assert(loadfile(mod .. "web.lua"))(http, nil)
+site["http://h/a%20b"] = {200, "<p>x"}
+same(open("HTTP://H/a b").url, "http://h/a%20b")
+
 -- HTML that came over another protocol
 local gopher = {kind = "page", format = "html", url = "gopher://g/h/a/b.html", title = "b.html", up = "gopher://g/1/a/",
 	source = "<p>x <a href='http://h/'>y</a>"}
 web.render(gopher, true, function(p) page = p end)
 assert(page.format == "html" and page.title == "b.html" and page.up == "gopher://g/1/a/" and not page.source)
 same(page.lines[1].spans[2].url, "http://h/")
+web.render({kind = "page", url = "gopher://g/h/b.html", source = "<script>x</script>"}, true, function(p) page = p end)
+assert(page.kind == "error" and not page.message:find("browser"), "web browsers cannot open Gopher")
 print("web: ok")

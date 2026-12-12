@@ -73,6 +73,22 @@ class WebPages(Game):
         self.player.click_link(1)
         self.expect_address(self.base + "/two.html")
 
+    def test_address_without_scheme(self):
+        """One kind of server after the other is tried. This one only speaks plain HTTP."""
+        self.rig.lua("""smoltest_page, smoltest_tried = smolrunner.fetcher.page, ""
+            smolrunner.fetcher.page = function(url, query, accept, callback)
+                smoltest_tried = smoltest_tried .. url:match("^%a+") .. " "
+                if url:find("^gopher:") then  -- a web server has nothing on that port
+                    return callback({kind = "error", url = url, message = "refused"})
+                end
+                smoltest_page(url, query, accept, callback)
+            end""")
+        self.addCleanup(self.rig.lua, "smolrunner.fetcher.page = smoltest_page")
+        self.open(self.host + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        helper = self.options.get("helper", True)
+        self.assertEqual(self.player.get("smoltest_tried"), ("gopher " if helper else "") + "https http ")
+
     def test_page(self):
         self.open(self.base + "/")
         self.expect_address(self.base + "/")
@@ -316,12 +332,16 @@ class WithoutHelper(WebPages):
         self.open("gopher://x/")
         self.player.expect_window("needs the smolrunner helper")
 
-    def test_default_scheme(self):
-        self.open(self.host + "/")
-        self.player.expect_window(f"https://{self.host}/")
+    def test_no_server(self):
+        self.open("127.0.0.1:1/")
+        self.player.expect_window("https://127.0.0.1:1/")
 
 
 class WithHelper(WebPages):
+    def test_no_server(self):
+        self.open("127.0.0.1:1/")
+        self.player.expect_window("gopher://127.0.0.1:1/")
+
     def test_gif(self):
         self.open(self.base + "/a.gif")
         self.player.expect_window("image[")

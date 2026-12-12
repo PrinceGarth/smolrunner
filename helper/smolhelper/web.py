@@ -62,10 +62,10 @@ def decode(data, charset):
 def unpack(data, encoding):
     """Some servers compress although they were asked not to."""
     encoding = encoding.strip().lower()
-    if encoding in ("", "identity"):
-        return data
-    if encoding not in ("gzip", "x-gzip", "deflate"):
+    if encoding in ("br", "zstd", "compress", "x-compress"):
         raise FetchError("The server sent the page in a form that cannot be read")
+    if encoding not in ("gzip", "x-gzip", "deflate"):
+        return data  # anything else is a mistake, such as the character set
     for bits in (47, -15):  # gzip or zlib, or else deflate without any header
         try:
             data = zlib.decompressobj(bits).decompress(data, MAX_BYTES + 1)

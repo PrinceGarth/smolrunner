@@ -17,6 +17,10 @@ class ImageError(ValueError):
     pass
 
 
+class UnknownFormat(ImageError):
+    pass
+
+
 def prepare(data):
     """Return (data, extension, width, height, animation) in a format Luanti can load."""
     try:
@@ -34,7 +38,7 @@ def _prepare(data):
     elif data[:6] in (b"GIF87a", b"GIF89a"):
         ext, (data, w, h, animation) = "png", animate(data)
     else:
-        raise ImageError("This image format is not supported")
+        raise UnknownFormat("This image format is not supported")
     if not 0 < w * h <= MAX_PIXELS:
         raise ImageError("The image is too large to show")
     return data, ext, w, h, animation

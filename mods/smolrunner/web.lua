@@ -103,8 +103,8 @@ local function finish(page, result, empty_message)
 	return error_page(page.url, empty_message)
 end
 
-local NOTHING_READABLE = "There is no readable text on this page. It may need JavaScript. "
-	.. "You can open it in your web browser."
+local NOTHING_READABLE = "There is no readable text on this page. It may need JavaScript."
+local USE_BROWSER = " You can open it in your web browser."
 
 -- Completes a page whose HTML is still in page.source. final tells whether
 -- page.url is where it really came from, after redirects.
@@ -185,7 +185,7 @@ local function open(address, refreshes, callback)
 			local target = result.refresh and result.refresh.delay <= MAX_REFRESH_DELAY and result.refresh.url
 			if not target or target == answer.url or target == address then
 				page.url = result.canonical or page.url
-				return callback(finish(page, result, kind == "html" and NOTHING_READABLE or "This page is empty."))
+				return callback(finish(page, result, kind == "html" and NOTHING_READABLE .. USE_BROWSER or "This page is empty."))
 			elseif not target:find("^https?://") then
 				page.lines = {{t = "link", s = target, url = target}}
 				page.title = result.title or "This page has moved"
@@ -211,7 +211,8 @@ function web.open(address, callback)
 		return callback(error_page(address, "Web pages are turned off on this server. Its owner can run it with the "
 			.. "smolrunner helper, or turn on the setting smolrunner_web_without_helper."))
 	end
-	open(address, 0, callback)
+	-- The helper does this itself.
+	open(not ask_helper and urls.join("", address) or address, 0, callback)
 end
 
 return web

@@ -56,6 +56,7 @@ class Fetcher:
             try:
                 sock.settimeout(max(0.1, min(10, deadline - time.monotonic())))
                 sock.connect(addr)
+                sock.settimeout(max(0.1, deadline - time.monotonic()))
                 return sock
             except OSError as e:
                 sock.close()
@@ -128,6 +129,8 @@ class Fetcher:
             return {"kind": "error", "url": url, "message": str(e)}, None
         except (OSError, ssl.SSLError) as e:
             return {"kind": "error", "url": url, "message": f"Connection failed: {e}"}, None
+        except ValueError:  # from urllib, for example for "http://[x/"
+            return {"kind": "error", "url": url, "message": f"Bad address: {url}"}, None
 
     def open(self, url, query, accept):
         scheme = url.partition(":")[0]
@@ -145,7 +148,10 @@ class Fetcher:
         return page, blob
 
     def image_page(self, url, title, data):
-        data, ext, w, h, animation = images.prepare(data)
+        try:
+            data, ext, w, h, animation = images.prepare(data)
+        except images.UnknownFormat:  # such as WebP
+            return {"kind": "external", "url": url, "title": title}, None
         return {"kind": "image", "url": url, "title": title, "ext": ext, "w": w, "h": h, **animation}, data
 
     # -- gopher -----------------------------------------------------------

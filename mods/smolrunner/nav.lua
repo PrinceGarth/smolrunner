@@ -408,10 +408,29 @@ local function receive(player, state, page, opts)
 	end
 end
 
+-- People leave out the "https://", so these are tried one after the other.
+local SCHEMES = fetcher.has_helper and {"gopher://", "https://", "http://"} or {"https://", "http://"}
+
+local function open_typed(player, address, opts)
+	local name, first = player:get_player_name(), nil
+	local function try(number)
+		opts.on_error = function(page)
+			first = first or page
+			if SCHEMES[number + 1] then
+				return try(number + 1)
+			end
+			receive(core.get_player_by_name(name), nav.state(player), first, {})
+		end
+		nav.open(core.get_player_by_name(name), SCHEMES[number] .. address, opts)
+	end
+	try(1)
+end
+
 -- opts: title, query (answer to a question), accept (certificate), part,
 -- index (history entry to return to), fresh (skip the cache), search (the page
 -- lists search results), exhibit (the thing that was clicked),
--- link (the address comes from a page, so it is complete)
+-- link (the address comes from a page, so it is complete),
+-- on_error (gets the page instead of the player if it is an error)
 function nav.open(player, url, opts)
 	opts = opts or {}
 	url = url:trim()
@@ -419,9 +438,8 @@ function nav.open(player, url, opts)
 	if not state or url == "" then
 		return
 	end
-	if not fetcher.has_helper and not url:find("://", 1, true) and not url:find("^about:")
-			and not url:find("^mailto:") and not opts.link then
-		url = "https://" .. url  -- the helper would make it a Gopher address
+	if not url:find("://", 1, true) and not url:find("^about:") and not url:find("^mailto:") and not opts.link then
+		return open_typed(player, url:gsub("^//", ""), opts)
 	end
 	-- Clicking again while a slow server answers must not start all over.
 	local simple = not (opts.query or opts.accept or opts.fresh)
@@ -457,6 +475,9 @@ function nav.open(player, url, opts)
 			return
 		end
 		state.loading = nil
+		if page.kind == "error" and opts.on_error then
+			return opts.on_error(page)
+		end
 		receive(player, state, page, opts)
 	end)
 end

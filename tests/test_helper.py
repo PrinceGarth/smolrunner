@@ -510,6 +510,27 @@ class Web(unittest.TestCase):
         self.assertEqual(page["kind"], "error")
         self.assertIn("404", page["message"])
 
+    def test_unknown_pictures(self):
+        base = self.serve({"/a.webp": (200, {"Content-Type": "image/webp"}, b"RIFF\x04\0\0\0WEBPVP8 "),
+                           "/a.gif": (200, {"Content-Type": "image/gif"}, b"GIF89a")})
+        page, blob = Fetcher().web(base + "/a.webp")
+        self.assertEqual((page["kind"], page["url"], blob), ("external", base + "/a.webp", None))
+        self.assertEqual(Fetcher().web(base + "/a.gif")[0]["kind"], "error", "damaged, not unknown")
+
+    def test_bad_addresses(self):
+        for address in ("http://[x/", "http://h:port/", "http://[::1", "gemini://[x/", "nex://[x/", "gopher://[x/"):
+            page = (Fetcher().web if address.startswith("http") else Fetcher().fetch)(address)[0]
+            self.assertEqual(page["kind"], "error", address)
+            self.assertIn("ddress", page["message"])
+
+    def test_patience(self):
+        """Only connecting has a short limit; after that, servers may think for a while."""
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        sock = Fetcher().connect("127.0.0.1", server.getsockname()[1], time.monotonic() + 20)
+        self.addCleanup(sock.close)
+        self.assertGreater(sock.gettimeout(), 15)
+
     def test_limit(self):
         base = self.serve({"/": (200, {"Content-Type": "text/plain"}, b"x" * (4 * 1024 * 1024 + 1)),
                            "/fits": (200, {"Content-Type": "text/plain"}, b"x" * (4 * 1024 * 1024))})
@@ -523,11 +544,12 @@ class Web(unittest.TestCase):
         base = self.serve({"/gzip": packed("gzip", gzip.compress(b"hello")), "/deflate": packed("deflate", zlib.compress(b"hello")),
                            "/raw": packed("deflate", raw.compress(b"hello") + raw.flush()),
                            "/bomb": packed("gzip", gzip.compress(b"x" * (5 * 1024 * 1024))),
-                           "/broken": packed("gzip", b"hello"), "/br": packed("br", b"hello")})
+                           "/broken": packed("gzip", b"hello"), "/br": packed("br", b"hello"), "/odd": packed("UTF-8", b"hello")})
         f = Fetcher()
         self.assertEqual([f.web(base + p)[0].get("text") for p in ("/gzip", "/deflate", "/raw")], ["hello"] * 3)
         self.assertIn("larger than 4 MB", f.web(base + "/bomb")[0]["message"])
         self.assertEqual([f.web(base + p)[0].get("kind") for p in ("/broken", "/br")], ["error"] * 2)
+        self.assertEqual(f.web(base + "/odd")[0].get("text"), "hello", "some servers write the character set there")
         self.assertEqual(self.seen[0][1]["Accept-Encoding"], "identity")
 
     def test_private_blocked(self):

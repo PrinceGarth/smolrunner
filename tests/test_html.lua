@@ -24,6 +24,24 @@ same(show("a<!-- x --><script>if (a<b) {}</script><style>p{}</style>b"), "text:a
 same(show("<noscript>n</noscript><blink>k</blink><P>U"), "text:nk|text:U")
 same(show("<p hidden>x</p><div style='display: none'>y<p>z</p></div>a"), "text:a")
 same(html.parse("<title>A &amp;\n B</title>x", "http://h/").title, "A & B")
+-- Hidden elements without an end tag end where a browser ends them.
+same(show("<ul><li hidden>x<li>a</ul>b"), "list:a|text:b")
+same(show("<ul><li hidden>x</ul>b"), "text:b")
+same(show("<ul><li hidden>x<ul><li>y</ul>z<li>a</ul>"), "list:a")
+same(show("<p hidden>x<div>a</div>"), "text:a")
+same(show("<div><p hidden>x</div>a"), "text:a")
+same(show("<p hidden>x <b>y</b> z</p>a"), "text:a")
+same(show("<table><tr><td hidden>x<td>a<tr hidden><td>y<td>z<tr><td>b</table>c"), "text:a|text:b|text:c")
+same(show("<table><tr><td hidden>x<table><tr><td>y</table>z</td><td>a</table>"), "text:a")
+same(show("<dl><dt hidden>x<dd>a</dl>b"), "text:a|text:b")
+same(show("<div hidden>x<p>y</div>a"), "text:a")
+-- Numbered lists
+same(show("<ol><li>a<li>b <b>c</b></ol><ul><li>d</ul>"), "text:1. a|text:2. b c|list:d")
+same(show("<ol start=5><li>a<ul><li>x</ul><li>b<li value=9>c<li>d</ol><li>e"), "text:5. a|list:x|text:6. b|text:9. c|text:10. d|list:e")
+same(show("<ol><li><p>a<p>b<li>c</ol>"), "text:1. a|text:b|text:2. c")
+same(show("<ol><li><a href=/x>a</a><li>b</ol>"), "link:a|text:2. b")
+local numbered = html.parse("<ol><li>a <a href=/x>b</a></ol>", "http://h/").lines[1]
+assert(numbered.s == "1. a b" and numbered.spans[1].s == "1. a " and numbered.spans[2].url == "http://h/x")
 -- Entities
 same(show("&amp; &lt;p&gt; &eacute; &#233; &#xE9; &#150; &nope; AT&T &#0; &#x110000;"),
 	"text:& <p> \195\169 \195\169 \195\169 \226\128\147 &nope; AT&T \239\191\189 \239\191\189")
@@ -99,10 +117,15 @@ same(html.parse('<p><a href="x">only</a>', B).lines[1].t, "link")
 same(html.parse('<pre>1 <a href="x">x</a>\n2</pre>', B).lines[1].t, "pre")
 same(links('<a href="#top">t</a><a href="javascript:x">j</a><a name="n">n</a>'), "")
 same(links('<a href="x"></a>'), "")
+same(links('<p>a<a href="x"> </a>b<a href="y">&nbsp;</a>c'), "")
 same(links('<a href="a.png">p</a> <a href="a.txt">t</a> <a href="a.zip">z</a> <a href="gemini://g/">g</a>'),
 	"p>http://h/a/a.png>image|t>http://h/a/a.txt>text|z>http://h/a/a.zip>binary|g>gemini://g/>capsule")
 same(links('<a href="mailto:a@b.c">Mail</a> <a href="irc://h/x">Chat</a> <a href="telnet://h">T</a> <a href="mailto:a@b.c"></a>'),
 	"Mail>mailto:a@b.c>mail|Chat>irc://h/x>other|T>telnet://h>telnet")
+-- Names that the page did not give are marked, so that a better one can replace them.
+local made_up = html.parse('<p><a href=x><img src=c.gif></a> a <a href=x>X</a><p><img src=d.gif>', B).lines
+assert(made_up[1].spans[1].made_up and not made_up[1].spans[3].made_up, "link of a picture")
+assert(made_up[#made_up].made_up, "picture")
 same(links('<img src="mailto:a@b.c"><iframe src="foo:x"></iframe><base href="mailto:x"><a href="y">y</a>'), "y>http://h/a/y>web")
 -- Pictures
 same(links('<img src="cat.gif" alt="A cat"><img src="dog.gif"><img src="dot.gif" width=1 height=1>'),

@@ -291,8 +291,18 @@ local BLOCK = set("p div li ul ol dl dt dd dir menu table caption thead tbody tf
 	.. "aside figure figcaption details summary body html frameset noframes")
 -- Elements without an end tag.
 local VOID = set("area base br col embed frame hr img input link meta param source track wbr")
--- These end when the next one of their kind starts.
-local SELF_CLOSING = set("p li dt dd tr td th")
+-- Elements that often have no end tag. They end before any of the tags in "by", and
+-- with the element they are in. within: the elements that can hold more of their kind.
+local ROWS = "tr tbody thead tfoot caption"
+local ENDS = {
+	li = {by = set("li"), within = set("ul ol menu dir")},
+	dt = {by = set("dt dd"), within = set("dl")},
+	tr = {by = set(ROWS), within = set("table")},
+	td = {by = set("td th " .. ROWS), within = set("table")},
+	p = {by = BLOCK, within = {}},
+}
+ENDS.dd, ENDS.th = ENDS.dt, ENDS.td
+local LISTS = set("ul ol menu dir")
 -- Everything up to the end tag is left out.
 local DROPPED = set("script style textarea select button template title svg")
 -- Without their end tag, these swallow the rest of the page, as in browsers.
@@ -355,8 +365,8 @@ local function new_writer()
 	local pictures = {}  -- link lines that follow the current line
 
 	local function kind()
-		return writer.pre > 0 and "pre" or writer.heading or writer.bullet and "list"
-			or writer.quote > 0 and "quote" or "text"
+		return writer.pre > 0 and "pre" or writer.heading or writer.bullet == true and "list"
+			or not writer.bullet and writer.quote > 0 and "quote" or "text"
 	end
 
 	-- Ends the line. Empty ones only count if keep is set.
@@ -369,8 +379,12 @@ local function new_writer()
 				if #out == 0 and t ~= "pre" then
 					s = s:match("^%s*(.*)$")  -- "&nbsp;" is how old pages indent
 				end
+				if not s:find("%S") then
+					link = {}  -- nothing to click on
+				end
 				if #out > 0 or s ~= "" then
-					out[#out + 1] = {s = s, b = span.b, i = span.i, mono = span.mono, url = link.url, icon = link.icon}
+					out[#out + 1] = {s = s, b = span.b, i = span.i, mono = span.mono, url = link.url, icon = link.icon,
+						made_up = link.made_up}
 				end
 			end
 			for i = #out, 1, -1 do
@@ -380,13 +394,23 @@ local function new_writer()
 				end
 				out[i] = nil
 			end
+			local is_link = #out == 1 and out[1].url and t ~= "pre"
+			if t == "text" and writer.bullet and not is_link then
+				-- The number of an item. Links are things, which have numbers of their own.
+				local first = out[1]
+				if first.url or first.b or first.i or first.mono then
+					table.insert(out, 1, {s = writer.bullet})
+				else
+					first.s = writer.bullet .. first.s
+				end
+			end
 			local plain = true
 			for i, span in ipairs(out) do
 				whole[i] = span.s
 				plain = plain and not (span.b or span.i or span.mono or span.url)
 			end
-			if #out == 1 and out[1].url and t ~= "pre" then
-				lines[#lines + 1] = {t = "link", s = out[1].s, url = out[1].url, icon = out[1].icon}
+			if is_link then
+				lines[#lines + 1] = {t = "link", s = out[1].s, url = out[1].url, icon = out[1].icon, made_up = out[1].made_up}
 			else
 				lines[#lines + 1] = {t = t, s = table.concat(whole), spans = not plain and out or nil}
 			end
@@ -472,9 +496,9 @@ local function new_writer()
 
 	-- Adds a picture on a line of its own: after the current one, or before it
 	-- if that has no text yet and the picture is not part of a link.
-	function writer.picture(name, target)
+	function writer.picture(name, target, made_up)
 		local list = (visible or writer.link) and pictures or lines
-		list[#list + 1] = {t = "link", s = name, url = target, icon = "image"}
+		list[#list + 1] = {t = "link", s = name, url = target, icon = "image", made_up = made_up}
 	end
 
 	-- Ends the line inside a link. Short links stay in one piece.
@@ -503,6 +527,10 @@ local function is_within(attrs, pixels)
 		return number and unit == "" and tonumber(number) <= pixels
 	end
 	return within(attrs.width) or within(attrs.height)
+end
+
+local function whole_number(s)
+	return tonumber((s or ""):match("^%s*(%-?%d%d?%d?%d?%d?%d?)%s*$"))
 end
 
 local DOT, BUTTON = 2, 40
@@ -550,6 +578,7 @@ function html.parse(source, address, final)
 	local icons, names = {}, {}  -- of addresses, for the same reason
 	local joined = 0             -- bytes
 	local shown = {}             -- addresses of pictures that have a place of their own
+	local lists = {}             -- the lists we are in: the last number, or false without numbers
 
 	-- The address that something on the page leads to.
 	local function join(ref, from)
@@ -601,6 +630,7 @@ function html.parse(source, address, final)
 	local function end_link()
 		local link = writer.link
 		if link and not link.named and link.picture then
+			link.made_up = true
 			writer.name(("%s (picture: %s)"):format(name_of(link.url), link.picture), link)
 		end
 		writer.link = nil
@@ -610,7 +640,7 @@ function html.parse(source, address, final)
 	end
 
 	local function named_link(target, name, icon)
-		local link = {url = target, icon = icon or icon_of(target)}
+		local link = {url = target, icon = icon or icon_of(target), made_up = name == "" or nil}
 		writer.name(name ~= "" and name or name_of(target), link)
 	end
 
@@ -632,7 +662,7 @@ function html.parse(source, address, final)
 			-- button or a small version of the picture that the link leads to.
 			if target and writer.link.icon ~= "image" and not shown[target] and not is_within(attrs, BUTTON) then
 				shown[target] = true
-				writer.picture("Picture: " .. (alt ~= "" and alt or name_of(target)), target)
+				writer.picture("Picture: " .. (alt ~= "" and alt or name_of(target)), target, alt == "" or nil)
 			end
 		elseif target and not shown[target] then
 			shown[target] = true
@@ -640,7 +670,7 @@ function html.parse(source, address, final)
 				named_link(target, alt, "image")
 			else
 				-- A file name must not end up in the middle of a sentence.
-				writer.picture(name_of(target), target)
+				writer.picture(name_of(target), target, true)
 			end
 		end
 	end
@@ -808,8 +838,14 @@ function html.parse(source, address, final)
 			end
 		elseif name:find("^h[1-6]$") then
 			writer.heading = "h" .. math.min(3, tonumber(name:sub(2)))
+		elseif LISTS[name] then
+			lists[#lists + 1] = name == "ol" and (whole_number(attrs.start) or 1) - 1
 		elseif name == "li" then
 			writer.bullet = true
+			if lists[#lists] then
+				lists[#lists] = whole_number(attrs.value) or lists[#lists] + 1
+				writer.bullet = lists[#lists] .. ". "
+			end
 		elseif name == "blockquote" then
 			writer.quote = writer.quote + 1
 		elseif name == "pre" or name == "xmp" or name == "listing" then
@@ -830,8 +866,11 @@ function html.parse(source, address, final)
 			writer.style[STYLE[name]] = math.max(0, writer.style[STYLE[name]] - 1)
 		elseif name:find("^h[1-6]$") then
 			writer.heading = nil
-		elseif name == "li" or name == "ul" or name == "ol" then
+		elseif name == "li" or LISTS[name] then
 			writer.bullet = false
+			if name ~= "li" then
+				lists[#lists] = nil
+			end
 		elseif name == "blockquote" then
 			writer.quote = math.max(0, writer.quote - 1)
 		elseif name == "pre" or name == "xmp" or name == "listing" then
@@ -871,20 +910,19 @@ function html.parse(source, address, final)
 				break
 			end
 			local was_hidden = hidden
-			if hidden and name == hidden then
-				if closing ~= "" then
-					depth = depth - 1
-				elseif SELF_CLOSING[name] then
+			local ends = ENDS[hidden]
+			if ends and (ends.within[name] or name == hidden and closing ~= "" or ends.by[name]) then
+				-- depth counts the lists or tables inside of it, whose items are not its neighbours.
+				if ends.within[name] then
+					depth = depth + (closing == "" and 1 or -1)
+				elseif depth == 1 and (closing == "" or name == hidden or hidden == "p") then
 					depth = 0
-				else
-					depth = depth + 1
 				end
-				hidden = depth > 0 and hidden or nil
-				if closing == "" and not hidden and is_hidden(attrs) then
-					hidden, depth = name, 1
-				end
-			elseif not hidden and closing == "" and not VOID[name] and name ~= "body" and name ~= "html"
-					and is_hidden(attrs) then
+			elseif name == hidden then
+				depth = depth + (closing == "" and 1 or -1)
+			end
+			hidden = hidden and depth > 0 and hidden or nil
+			if not hidden and closing == "" and not VOID[name] and name ~= "body" and name ~= "html" and is_hidden(attrs) then
 				if BLOCK[name] then
 					writer.finish()
 				end
@@ -901,7 +939,7 @@ function html.parse(source, address, final)
 				if not drop(name) then
 					break
 				end
-			elseif not hidden and not (was_hidden and closing ~= "") then
+			elseif not hidden and not (name == was_hidden and closing ~= "") then
 				(closing == "" and open_tag or close_tag)(name, attrs)
 			end
 		elseif lower:find("^<[!?/]", tag) then

@@ -70,12 +70,17 @@ function layout.exhibits(page, part)
 		end
 		for _, link in ipairs(links_of(line)) do
 			-- Web pages link to the same address again and again.
-			local repeated = page.format == "html" and not link.ask and seen[link.url]
-			if not repeated then
+			local before = page.format == "html" and not link.ask and seen[link.url]
+			if not before then
 				flush()
 				seen_link = true
-				seen[link.url] = not link.ask or seen[link.url]
-				all[#all + 1] = {icon = link.icon or "web", name = squeeze(link.s), url = link.url, ask = link.ask}
+				local exhibit = {icon = link.icon or "web", name = squeeze(link.s), url = link.url, ask = link.ask}
+				all[#all + 1] = exhibit
+				if not link.ask then
+					seen[link.url] = {exhibit = exhibit, made_up = link.made_up}
+				end
+			elseif before.made_up and not link.made_up then
+				before.exhibit.name, before.made_up = squeeze(link.s), nil
 			end
 		end
 	end

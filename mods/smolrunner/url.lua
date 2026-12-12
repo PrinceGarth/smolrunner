@@ -32,7 +32,8 @@ local function split(address)
 		return nil
 	end
 	local path, query = rest:match("^([^?]*)(.*)$")
-	return scheme:lower(), host:lower(), path == "" and "/" or path, query
+	local login, name = host:match("^(.*@)(.*)$")
+	return scheme:lower(), (login or "") .. (name or host):lower(), path == "" and "/" or path, query
 end
 
 -- Resolves "." and "..", as in RFC 3986.
