@@ -47,18 +47,73 @@ local STYLES = {
 -- more than half the width of the window, which makes the next one wrap.
 local COLUMNS, PADDED = 94, 60
 
+-- The pieces of a line with several links. change is applied to their text.
+local function spans_markup(line, number, change)
+	local out = {}
+	for i, span in ipairs(line.spans) do
+		local text = change(span.s)
+		for _, style in ipairs({"mono", "i", "b"}) do
+			if span[style] then
+				text = ("<%s>%s</%s>"):format(style, text, style)
+			end
+		end
+		if span.url then
+			text = ("<action name=l%d_%d>%s</action>"):format(number, i, text)
+		end
+		out[i] = text
+	end
+	return table.concat(out)
+end
+
 local function mono(line, number)
 	local length = select(2, line.s:gsub("[^\128-\191]", ""))
 	local fits = length <= COLUMNS - 4
-	local text = markup(line.s)
-	if fits then
-		-- The padding has to be inside the link, or it would wrap on its own.
-		text = text:gsub(" ", NBSP) .. NBSP:rep(PADDED - length)
+	local function change(s)
+		s = markup(s)
+		return fits and s:gsub(" ", NBSP) or s
 	end
+	local padding = fits and NBSP:rep(PADDED - length) or ""
+	local text
 	if line.t == "link" then
-		text = ("<action name=l%d>%s</action>"):format(number, text)
+		-- The padding has to be inside the link, or it would wrap on its own.
+		text = ("<action name=l%d>%s%s</action>"):format(number, change(line.s), padding)
+	else
+		text = (line.spans and spans_markup(line, number, change) or change(line.s)) .. padding
 	end
 	return "<mono>" .. text .. "</mono>", fits
+end
+
+-- One line of a page. Menus are monospaced throughout; following is the line
+-- after this one, which may have to share its paragraph.
+function reader.line_markup(line, number, size, menu, following)
+	if line.t == "pre" or menu then
+		local text, fits = mono(line, number)
+		local joined = fits and following and (following.t == "pre" or menu)
+		return text .. (joined and " " or "\n")
+	elseif line.t == "link" then
+		return ("<action name=l%d>%s</action>\n"):format(number, markup(line.s))
+	end
+	local text = line.spans and spans_markup(line, number, core.hypertext_escape) or markup(line.s)
+	if HEADINGS[line.t] then
+		return ("<style size=%d color=#ffd878><b>%s</b></style>\n"):format(size * HEADINGS[line.t], text)
+	end
+	return STYLES[line.t]:format(text) .. "\n"
+end
+
+-- The link that was clicked: "action:l3" is line 3, "action:l3_2" its span 2.
+function reader.picked(page, action)
+	local line, span = (action or ""):match("^action:l(%d+)_?(%d*)$")
+	local link = page.lines[tonumber(line)]
+	if link and span ~= "" then
+		link = link.spans and link.spans[tonumber(span)]
+	end
+	return link and link.url and link or nil
+end
+
+-- A button for pages that Luanti cannot show well, or at all.
+local function browser_button(url, place)
+	return (url or ""):find("^https?://%S+$")
+		and ("button_url[%s;web;Open in web browser;%s]"):format(place, esc(url)) or ""
 end
 
 -- Font size at which COLUMNS characters fill the text area.
@@ -78,25 +133,14 @@ function reader.page(name, page, number)
 	local out = {("<global size=%d color=#e4e8f2 background=#0b1226 margin=12>"):format(size),
 		"<tag name=action color=#8fc7ff hovercolor=#ffffff>"}
 	for i = (number - 1) * LINES_PER_PAGE + 1, math.min(#page.lines, number * LINES_PER_PAGE) do
-		local line, following = page.lines[i], page.lines[i + 1]
-		if line.t == "pre" or page.format == "menu" then
-			local text, fits = mono(line, i)
-			local joined = fits and following and (following.t == "pre" or page.format == "menu")
-			out[#out + 1] = text .. (joined and " " or "\n")
-		elseif line.t == "link" then
-			out[#out + 1] = ("<action name=l%d>%s</action>\n"):format(i, markup(line.s))
-		elseif HEADINGS[line.t] then
-			out[#out + 1] = ("<style size=%d color=#ffd878><b>%s</b></style>\n"):format(
-				size * HEADINGS[line.t], markup(line.s))
-		else
-			out[#out + 1] = STYLES[line.t]:format(markup(line.s)) .. "\n"
-		end
+		out[#out + 1] = reader.line_markup(page.lines[i], i, size, page.format == "menu", page.lines[i + 1])
 	end
 	local spec = {
 		"size[21,13.5]",
 		("label[0.4,0.5;%s]"):format(esc(page.title)),
 		("style_type[label;textcolor=#8c9ab8]label[0.4,0.95;%s]"):format(esc(page.url)),
 		("hypertext[0.3,1.3;20.4,11;body;%s]"):format(esc(table.concat(out))),
+		browser_button(page.url, "14,12.5;4,0.8"),
 		"button_exit[18.2,12.5;2.5,0.8;quit;Close]",
 	}
 	if pages > 1 then
@@ -146,7 +190,7 @@ function reader.error(name, page, retry)
 		.. ("textarea[0.5,1.1;13,2.9;;;%s]"):format(esc((page.url or "") .. "\n\n" .. (page.message or "Unknown error")))
 		.. (page.code == "cert" and "button_exit[0.5,4.2;6,0.8;trust;Trust the new certificate]"
 			or "button_exit[0.5,4.2;3,0.8;again;Try again]")
-		.. "button_exit[10.5,4.2;3,0.8;quit;Close]")
+		.. browser_button(page.url, "4,4.2;4.5,0.8") .. "button_exit[10.5,4.2;3,0.8;quit;Close]")
 end
 
 -- The panel behind the inventory key.
@@ -215,16 +259,25 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 	if not form then
 		return true
 	end
-	local link = tonumber((fields.body or ""):match("^action:l(%d+)$"))
-	if link and form.page and form.page.lines[link] and form.page.lines[link].url then
-		local line = form.page.lines[link]
+	local link = form.page and reader.picked(form.page, fields.body)
+	if link then
 		reader.close(name)
-		nav.open(player, line.url, {title = line.s})
+		nav.follow(player, link, link.s)
 	elseif fields.prev or fields.next then
 		reader.page(name, form.page, form.number + (fields.next and 1 or -1))
 	elseif form.input and (fields.send or fields.key_enter_field == "answer") then
 		forms[name] = nil
-		nav.open(player, form.input.url, {query = fields.answer or ""})
+		local url, ask, answer = form.input.url, form.input.ask, fields.answer or ""
+		if ask then
+			local values = {}
+			for i, value in ipairs(ask.hidden) do
+				values[i] = value
+			end
+			values[#values + 1] = {ask.field, answer}
+			nav.open(player, smolrunner.url.with_query(url, values), {search = true})
+		else
+			nav.open(player, url, {query = answer})
+		end
 	elseif form.address and (fields.go or fields.key_enter_field == "address") then
 		forms[name] = nil
 		nav.open(player, fields.address or "")

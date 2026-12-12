@@ -6,7 +6,7 @@ local nav = {}
 smolrunner.nav = nav
 
 local MAX_HISTORY = 100
--- Gemini pages with more text than this open in the reader straight away.
+-- Gemini and web pages with more text than this open in the reader straight away.
 local MUCH_TEXT = 400
 -- Clicks closer together than this (microseconds) count as one. Clicks reach the
 -- server as slowly as the player's screen draws, and the one after a move would
@@ -127,6 +127,9 @@ local function arrive(player, state, place, entry, opts)
 	reader.update_panel(player)
 end
 
+-- These have a title and an order of their own, menus only have links.
+local DOCUMENT = {gemtext = true, html = true}
+
 local function enter(player, state, page, opts)
 	local name, request, part = player:get_player_name(), state.request, opts.part or 1
 	local key = page.url .. " " .. part
@@ -139,8 +142,8 @@ local function enter(player, state, page, opts)
 			return
 		end
 		set_status(player, "")
-		arrive(player, state, place, {url = page.url, title = page.title, part = part}, opts)
-		if page.format == "gemtext" and not opts.index and part == 1 and layout.text_size(page) > MUCH_TEXT then
+		arrive(player, state, place, {url = page.url, title = page.title, part = part, search = page.search}, opts)
+		if DOCUMENT[page.format] and not opts.index and part == 1 and layout.text_size(page) > MUCH_TEXT then
 			reader.page(name, page)
 		end
 	end
@@ -190,7 +193,8 @@ end
 
 local function receive(player, state, page, opts)
 	local name = player:get_player_name()
-	if page.kind == "page" and (opts.title or "") ~= "" and page.format ~= "gemtext" and not opts.query then
+	page.search = page.search or opts.search
+	if page.kind == "page" and (opts.title or "") ~= "" and not DOCUMENT[page.format] and not opts.query then
 		page.title = opts.title
 	end
 	if page.kind == "page" and layout.count_links(page) > 0 then
@@ -224,7 +228,8 @@ local function receive(player, state, page, opts)
 end
 
 -- opts: title, query (answer to a question), accept (certificate), part,
--- index (history entry to return to), fresh (skip the cache)
+-- index (history entry to return to), fresh (skip the cache), search (the page
+-- lists search results)
 function nav.open(player, url, opts)
 	opts = opts or {}
 	url = url:trim()
@@ -267,6 +272,15 @@ function nav.open(player, url, opts)
 	end)
 end
 
+-- Opens a link of a page, or asks for the words if it is a search form.
+function nav.follow(player, link, title)
+	if link.ask then
+		reader.input(player:get_player_name(), {url = link.url, ask = link.ask, prompt = link.ask.prompt})
+	else
+		nav.open(player, link.url, {title = title})
+	end
+end
+
 function nav.activate(player, exhibit)
 	local state = nav.state(player)
 	if not state or not state.place then
@@ -288,7 +302,7 @@ function nav.activate(player, exhibit)
 		state.request = state.request + 1
 		enter(player, state, state.place.page, {part = exhibit.part})
 	else
-		nav.open(player, exhibit.url, {title = exhibit.name})
+		nav.follow(player, exhibit, exhibit.name)
 	end
 end
 
@@ -296,7 +310,7 @@ function nav.go_to_history(player, index)
 	local state = nav.state(player)
 	local entry = state.history[index]
 	if entry then
-		nav.open(player, entry.url, {index = index, part = entry.part, title = entry.title})
+		nav.open(player, entry.url, {index = index, part = entry.part, title = entry.title, search = entry.search})
 		return true
 	end
 	set_status(player, "")
@@ -329,7 +343,8 @@ function nav.reload(player)
 	local state = nav.state(player)
 	local entry = state.history[state.index]
 	if entry then
-		nav.open(player, entry.url, {index = state.index, part = entry.part, title = entry.title, fresh = true})
+		nav.open(player, entry.url, {index = state.index, part = entry.part, title = entry.title, fresh = true,
+			search = entry.search})
 	end
 end
 
