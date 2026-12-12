@@ -67,7 +67,9 @@ def icon_for_url(url):
             if ext in exts:
                 return icon
         return "capsule" if scheme == "gemini" else "text"
-    return "telnet" if scheme == "telnet" else "web"
+    if not re.match(r"[a-z][a-z0-9+-]+:", url, re.I) or scheme in ("http", "https"):
+        return "web"
+    return {"telnet": "telnet", "mailto": "mail"}.get(scheme, "other")
 
 
 def gopher_menu(data):

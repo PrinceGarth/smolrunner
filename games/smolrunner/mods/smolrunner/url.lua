@@ -4,8 +4,8 @@ local url = {}
 
 -- Schemes whose addresses are built like web addresses.
 local HIERARCHICAL = {http = true, https = true, gemini = true, nex = true}
--- Others that are worth a link. Anything else is not, such as javascript:.
-local OTHER = {gopher = true, telnet = true, ftp = true, finger = true, spartan = true, irc = true, ircs = true}
+-- These are no places to go, but code, data or things inside a browser.
+local NO_PLACE = {javascript = true, vbscript = true, data = true, blob = true, about = true, chrome = true}
 
 -- Longer links lead nowhere, so that they cannot fill the memory.
 local MAX_LENGTH = 4000
@@ -49,19 +49,39 @@ local function remove_dots(path)
 	return "/" .. table.concat(out, "/") .. (folder and #out > 0 and "/" or "")
 end
 
+-- The lower case scheme of an address, if it has one. Names with a dot are
+-- hosts ("www.x.org:80"), and single letters are drives ("C:").
+local function scheme_of(address)
+	local scheme = address:match("^(%a[%w+-]+):")
+	return scheme and scheme:lower()
+end
+
+-- Is this an address for other programs, such as mailto:?
+function url.is_foreign(address)
+	local scheme = scheme_of(address)
+	return scheme ~= nil and scheme ~= "gopher" and scheme ~= "about" and not HIERARCHICAL[scheme]
+end
+
 -- The absolute address a link leads to, or nil if it is not a place to go.
 function url.join(base, ref)
 	ref = ref:gsub("[\t\r\n]", ""):gsub("^ +", ""):match("^(.*[^ ])") or ""
 	if ref:sub(1, 1) == "#" or #ref > MAX_LENGTH then
 		return nil
 	end
-	ref = ref:gsub("#.*", "")
-	local own_scheme = ref:match("^(%a[%w+.-]*):")
-	if own_scheme then
-		local scheme, host, path, query = split(ref)
-		if not scheme or host == "" or not (HIERARCHICAL[scheme] or OTHER[scheme]) then
+	local own_scheme = scheme_of(ref)
+	if own_scheme and url.is_foreign(ref) then
+		local rest = ref:sub(#own_scheme + 2)
+		if NO_PLACE[own_scheme] or own_scheme:find("%-extension$") or not rest:find("[^/]") then
 			return nil
-		elseif OTHER[scheme] then
+		end
+		return encode(own_scheme .. ":" .. rest)
+	end
+	ref = ref:gsub("#.*", "")
+	if ref:find("^%a[%w+.-]*:") then
+		local scheme, host, path, query = split(ref)
+		if not own_scheme or NO_PLACE[own_scheme] or not scheme or host == "" then
+			return nil
+		elseif scheme == "gopher" then
 			return encode(scheme .. ref:sub(#own_scheme + 1))
 		end
 		return scheme .. "://" .. encode(host .. remove_dots(path:gsub("\\", "/")) .. query)

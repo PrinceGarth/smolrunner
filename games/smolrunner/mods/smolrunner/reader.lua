@@ -180,11 +180,21 @@ end
 
 function reader.external(name, page)
 	local web = page.url:find("^https?://%S+$")
+	local address, hint = page.url, web and "This cannot be shown here. You can open it in your web browser."
+		or "This kind of link cannot be shown here. Copy its address to open it in another program."
+	local mail = address:match("^mailto:([^?]+)")
+	if mail then
+		-- Without a subject and the like, because that is what mail programs take.
+		address = mail:gsub("%%(%x%x)", function(digits)
+			local code = tonumber(digits, 16)
+			return code > 32 and code < 127 and string.char(code) or nil
+		end)
+		hint = "This is an email address. Copy it to write to it in your mail program."
+	end
 	show(name, {}, "size[14,5.2]"
 		.. ("label[0.5,0.6;%s]"):format(esc(page.title))
-		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(web and "This cannot be shown here. You can open it in your web browser."
-			or "This kind of link cannot be shown here. Copy its address to open it in another program.")
-		.. ("box[0.5,2.7;13,0.9;#26345a]field[0.5,2.7;13,0.9;copy;Address;%s]"):format(esc(page.url))
+		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(hint)
+		.. ("box[0.5,2.7;13,0.9;#26345a]field[0.5,2.7;13,0.9;copy;Address;%s]"):format(esc(address))
 		.. (web and ("button_url[0.5,4;4.5,0.8;web;Open in web browser;%s]"):format(esc(page.url)) or "")
 		.. "button_exit[10.5,4;3,0.8;quit;Close]")
 end

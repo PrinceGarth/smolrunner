@@ -95,6 +95,14 @@ class Parsing(unittest.TestCase):
         self.assertEqual(parse.clean("\x1b[1;31mred\x1b[0m\x07 a\tb"), "red a   b")
 
 
+class Icons(unittest.TestCase):
+    def test_icons(self):
+        for url, icon in (("https://h/", "web"), ("www.h.org", "web"), ("www.h.org:80", "web"), ("mailto:a@b.c", "mail"),
+                          ("MAILTO:a@b.c", "mail"), ("telnet://h", "telnet"), ("spartan://h/", "other"), ("gemini://h/", "capsule")):
+            self.assertEqual(parse.icon_for_url(url), icon, url)
+        self.assertEqual(parse.gopher_menu(b"hMail\tURL:mailto:a@b.c\th\t70")[0]["icon"], "mail")
+
+
 class Images(unittest.TestCase):
     def test_gif(self):
         self.assertEqual(images.decode_gif(GIF), (2, 1, b"\xff\0\0\xff\0\0\xff\xff"))

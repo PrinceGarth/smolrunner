@@ -91,6 +91,21 @@ def telnet(d):
 
 
 @icon
+def mail(d):
+    d.rectangle((0, 3, 15, 13), "#f4f1e6")
+    d.line((0, 3, 7, 9), "#b08a3c")
+    d.line((15, 3, 8, 9), "#b08a3c")
+    d.rectangle((0, 3, 15, 13), outline="#d9b45a")
+
+
+@icon
+def other(d):
+    d.rectangle((1, 4, 11, 14), "#26345a", "#c9d3e6")
+    d.line((6, 9, 13, 2), "#8df0b1", 2)
+    d.polygon([(8, 0), (15, 0), (15, 7)], "#8df0b1")
+
+
+@icon
 def error(d):
     d.line((3, 3, 12, 12), "#f0443c", 4)
     d.line((12, 3, 3, 12), "#f0443c", 4)

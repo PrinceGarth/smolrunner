@@ -104,8 +104,9 @@ them. `html.parse(source, url)` returns `{title, lines, refresh}`.
 - **Other tags:** the tag is dropped and its text is kept.
 - **Entities:** numeric ones, and the named ones of HTML 4. Unknown ones stay as written.
 - **Links:** resolved against `<base href>`, else the page address. Fragments are
-  removed, and links within the same page become plain text. `javascript:`,
-  `data:` and `mailto:` links become plain text.
+  removed, and links within the same page become plain text, as do
+  `javascript:`, `data:` and the like. `mailto:` and all other schemes that smolrunner
+  does not know open a window with the address to copy.
 - Broken HTML must never raise an error. At worst it gives ugly lines.
 - The result is cut at 20,000 lines, the same limit as in the helper.
 

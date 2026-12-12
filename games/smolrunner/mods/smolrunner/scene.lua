@@ -127,7 +127,7 @@ end
 
 local LABEL_COLORS = {
 	menu = "#ffd878", search = "#9fe0ff", image = "#b6f0c0", sound = "#e0b3ff", web = "#9cc8ff",
-	capsule = "#ffc2b5", error = "#ff9a94", more = "#8df0b1",
+	capsule = "#ffc2b5", mail = "#ffe9b0", other = "#c9d3e6", error = "#ff9a94", more = "#8df0b1",
 }
 
 local function clear_objects(place)

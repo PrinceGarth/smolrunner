@@ -15,9 +15,21 @@ for ref, want in pairs({
 	["pics\\cat.gif"] = "http://h.org/a/pics/cat.gif",
 	["a%20b"] = "http://h.org/a/a%20b", ["100%.html"] = "http://h.org/a/100%25.html",
 }) do same(url.join(base, ref), want) end
-for _, ref in ipairs({"#top", "javascript:x()", "JavaScript:x()", "mailto:a@b.c", "data:text/html,x", "javascript://%0aalert(1)",
-	"chrome-extension://abc/x.png", "svn+ssh://h/a", "file:///etc/passwd", "about://home", "http://", "http:///x"}) do
+for _, ref in ipairs({"#top", "javascript:x()", "JavaScript:x()", "java\nscript:x()", "vbscript:x", "blob:x", "data:text/html,x", "javascript://%0aalert(1)",
+	"chrome-extension://abc/x.png", "about:home", "about://home", "http://", "http:///x", "http:x", "mailto:", "irc://",
+	"C:\\a.html", "www.h.org:80/a"}) do
 	same(url.join(base, ref), nil)
+end
+-- Addresses for other programs stay as they are.
+for ref, want in pairs({
+	["mailto:a@b.c"] = "mailto:a@b.c", ["MAILTO:A@b.c?subject=a b"] = "mailto:A@b.c?subject=a%20b", ["tel:+1#2"] = "tel:+1#2",
+	["magnet:?xt=urn:x"] = "magnet:?xt=urn:x", ["svn+ssh://h/a"] = "svn+ssh://h/a", ["irc://h/#room"] = "irc://h/#room",
+}) do
+	same(url.join(base, ref), want)
+	assert(url.is_foreign(want), want)
+end
+for _, address in ipairs({"http://h/", "https://h/", "gopher://h/", "gemini://h/", "nex://h/", "about:home", "h.org", "/x"}) do
+	assert(not url.is_foreign(address), address)
 end
 same(url.join("http://h.org", "x"), "http://h.org/x")
 same(url.join("gopher://h.org/h/a/b.html", "c.html"), nil)

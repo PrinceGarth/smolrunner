@@ -249,6 +249,8 @@ local function icon_for(address)
 		return path:sub(2, 2) == "" and "menu" or GOPHER_ICONS[path:sub(2, 2)] or "binary"
 	elseif scheme == "telnet" then
 		return "telnet"
+	elseif smolrunner.url.is_foreign(address) then
+		return address:find("^mailto:") and "mail" or "other"
 	end
 	local icon = path and EXTENSIONS[(path:match("%.(%w+)$") or ""):lower()]
 	if scheme == "nex" then
@@ -549,9 +551,15 @@ function html.parse(source, address, final)
 	end
 
 	local function set_base(target)
-		if target then
+		if target and not url.is_foreign(target) then
 			base, known = target, {}
 		end
+	end
+
+	-- The same for things that are part of the page, such as pictures.
+	local function resolve_part(ref)
+		local target = resolve(ref)
+		return target and not url.is_foreign(target) and target or nil
 	end
 
 	local function end_link()
@@ -571,7 +579,7 @@ function html.parse(source, address, final)
 	end
 
 	local function picture(attrs)
-		local target = resolve(attrs.src)
+		local target = resolve_part(attrs.src)
 		local alt = tidy(attrs.alt or "")
 		if not alt:find("[%w\128-\255]") then
 			alt = ""  -- such as "." or "*"
@@ -602,8 +610,7 @@ function html.parse(source, address, final)
 	end
 
 	-- Frames and parts of image maps get lines of their own.
-	local function separate_link(ref, name)
-		local target = resolve(ref)
+	local function separate_link(target, name)
 		if target then
 			end_link()
 			writer.finish()
@@ -687,10 +694,10 @@ function html.parse(source, address, final)
 			picture(attrs)
 		elseif name == "frame" or name == "iframe" then
 			if not is_within(attrs, DOT) then
-				separate_link(attrs.src, attrs.title or attrs.name)
+				separate_link(resolve_part(attrs.src), attrs.title or attrs.name)
 			end
 		elseif name == "area" then
-			separate_link(attrs.href, attrs.alt or attrs.title)
+			separate_link(resolve(attrs.href), attrs.alt or attrs.title)
 		elseif name == "form" then
 			begin_form(attrs)
 		elseif name == "input" then

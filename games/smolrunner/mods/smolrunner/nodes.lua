@@ -30,7 +30,7 @@ block("trim", 10, {"smolrunner_trim.png", "smolrunner_trim.png", "smolrunner_tri
 block("pedestal", 4, {"smolrunner_pedestal.png"})
 
 for _, icon in ipairs({"menu", "text", "search", "image", "sound", "binary", "web",
-		"telnet", "error", "capsule", "more", "page",
+		"telnet", "mail", "other", "error", "capsule", "more", "page",
 		"back", "forward", "reload", "up", "home", "address", "bookmark", "bookmarks"}) do
 	core.register_craftitem("smolrunner:icon_" .. icon, {
 		description = icon,

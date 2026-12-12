@@ -86,6 +86,22 @@ class WebPages(Game):
         self.player.expect_window("Only text in a café")
         self.player.expect_window("Open in web browser")
 
+    def test_foreign_links(self):
+        """Links for other programs show their address, without asking any server."""
+        PAGES["/other"] = (200, {}, b"<p><a href='mailto:me%2Bx@h.org?subject=Hi'>Mail me</a><p><a href='foo:bar baz'>Foo</a>")
+        self.addCleanup(PAGES.pop, "/other")
+        self.open(self.base + "/other")
+        self.expect_address(self.base + "/other")
+        self.player.click_link(1)
+        self.player.expect_window(";me+x@h.org]")
+        self.player.run('core.close_formspec("alice", "")')
+        time.sleep(1)
+        self.player.click_link(2)
+        self.player.expect_window(";foo:bar%20baz]")
+        self.open("spartan://h/")
+        self.player.expect_window(";spartan://h/]")
+        self.expect_address(self.base + "/other")
+
     def test_search_form(self):
         self.open(self.base + "/find")
         self.expect_address(self.base + "/find")

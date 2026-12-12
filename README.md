@@ -52,8 +52,8 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
 - Gemini pages, text, pictures, input prompts and redirects. Certificates are
   remembered on the first visit, and you are asked if one changes.
 - Nex directories, text and pictures (`nex://`)
-- Web pages can also be handed to your web browser. For telnet, sound and other files
-  you get the address to copy.
+- Web pages can also be handed to your web browser. For email addresses, telnet, sound,
+  other files and all other kinds of links you get the address to copy.
 
 Gemini client certificates and downloads are not supported.
 

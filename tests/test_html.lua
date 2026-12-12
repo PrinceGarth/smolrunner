@@ -70,6 +70,9 @@ same(links('<a href="#top">t</a><a href="javascript:x">j</a><a name="n">n</a>'),
 same(links('<a href="x"></a>'), "")
 same(links('<a href="a.png">p</a> <a href="a.txt">t</a> <a href="a.zip">z</a> <a href="gemini://g/">g</a>'),
 	"p>http://h/a/a.png>image|t>http://h/a/a.txt>text|z>http://h/a/a.zip>binary|g>gemini://g/>capsule")
+same(links('<a href="mailto:a@b.c">Mail</a> <a href="irc://h/x">Chat</a> <a href="telnet://h">T</a> <a href="mailto:a@b.c"></a>'),
+	"Mail>mailto:a@b.c>mail|Chat>irc://h/x>other|T>telnet://h>telnet")
+same(links('<img src="mailto:a@b.c"><iframe src="foo:x"></iframe><base href="mailto:x"><a href="y">y</a>'), "y>http://h/a/y>web")
 -- Pictures
 same(links('<img src="cat.gif" alt="A cat"><img src="dog.gif"><img src="dot.gif" width=1 height=1>'),
 	"A cat>http://h/a/cat.gif>image|dog.gif>http://h/a/dog.gif>image")

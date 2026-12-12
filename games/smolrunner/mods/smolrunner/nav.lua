@@ -380,7 +380,8 @@ end
 
 -- opts: title, query (answer to a question), accept (certificate), part,
 -- index (history entry to return to), fresh (skip the cache), search (the page
--- lists search results), exhibit (the thing that was clicked)
+-- lists search results), exhibit (the thing that was clicked),
+-- link (the address comes from a page, so it is complete)
 function nav.open(player, url, opts)
 	opts = opts or {}
 	url = url:trim()
@@ -388,7 +389,8 @@ function nav.open(player, url, opts)
 	if not state or url == "" then
 		return
 	end
-	if not fetcher.has_helper and not url:find("://", 1, true) and not url:find("^about:") then
+	if not fetcher.has_helper and not url:find("://", 1, true) and not url:find("^about:")
+			and not url:find("^mailto:") and not opts.link then
 		url = "https://" .. url  -- the helper would make it a Gopher address
 	end
 	-- Clicking again while a slow server answers must not start all over.
@@ -398,6 +400,9 @@ function nav.open(player, url, opts)
 	end
 	state.request = state.request + 1
 	local request = state.request
+	if smolrunner.url.is_foreign(url) and (opts.link or url:find("://", 1, true) or url:find("^mailto:")) then
+		return receive(player, state, {kind = "external", url = url, title = opts.title or url}, opts)
+	end
 	local built_in = home.open(url, name)
 	local entry = opts.index and state.history[opts.index]
 	local known = entry and scene.is_valid(entry.place) and entry.place.page
@@ -432,7 +437,7 @@ function nav.follow(player, link, title, exhibit)
 	if link.ask then
 		reader.input(player:get_player_name(), {url = link.url, ask = link.ask, prompt = link.ask.prompt})
 	else
-		nav.open(player, link.url, {title = title, exhibit = exhibit})
+		nav.open(player, link.url, {title = title, exhibit = exhibit, link = true})
 	end
 end
 
