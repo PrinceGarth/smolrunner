@@ -26,6 +26,7 @@ scene.ENTRANCE = vector.new(0, -0.5, -8)
 -- (1.6 nodes), so that they never hide the things behind them.
 local CONTROLS = {
 	{"forward", "Forward", "Go forward again"},
+	{"reload", "Reload", "Load this page again"},
 	{"up", "Up", "Go up one level on this site"},
 	{"home", "Home", "Go to the start page"},
 	{"address", "Address", "Type a Gopher, Gemini or Nex address"},
@@ -35,6 +36,8 @@ local CONTROLS = {
 }
 local CONTROL_DISTANCE, CONTROL_SPACING = 6, 1.25
 local KIOSK_HEIGHT = 2  -- pedestal nodes in the pillar at the middle of the island
+-- A reloaded island dissolves from the rim to the middle and grows back.
+local DISSOLVE_STEPS, DISSOLVE_TIME = 5, 0.15  -- steps each way, seconds per step
 
 local plots = {}    -- "column row" -> {column, row, center, radius, height, scene}
 local by_key = {}   -- key -> newest place with this key
@@ -192,7 +195,8 @@ function scene.hue(url)
 end
 
 -- reach: how far from the center old nodes may have to be cleared
-local function build_terrain(place, reach)
+-- extent: how much of the island to show, from 0 to 1 (default: all of it)
+local function build_terrain(place, reach, extent)
 	local plot, center = place.plot, place.plot.center
 	local radius = math.max(plot.radius, reach)
 	local height = (layout.ring_at(scene.ROW / 2) - 1) * layout.TIER + HEADROOM
@@ -206,11 +210,12 @@ local function build_terrain(place, reach)
 	local air, floor, wall = core.CONTENT_AIR, id("smolrunner:floor"), id("smolrunner:wall")
 	local trim, pedestal = id("smolrunner:trim"), id("smolrunner:pedestal")
 	local hue = scene.hue(place.page.url)
+	local visible = (extent or 1) * plot.radius
 
 	for z = -radius, radius do
 		for x = -radius, radius do
 			local r = math.sqrt(x * x + z * z)
-			local inside = r <= plot.radius - 0.5
+			local inside = r <= plot.radius - 0.5 and r < visible
 			local ring = layout.ring_at(r)
 			local top = (ring - 1) * layout.TIER - 1
 			-- The lip of every terrace, and the outer rim, glow.
@@ -228,6 +233,9 @@ local function build_terrain(place, reach)
 		end
 	end
 	local function put(x, y, z, content)
+		if math.sqrt(x * x + z * z) >= visible then
+			return
+		end
 		local i = area:index(center.x + math.floor(x + 0.5), center.y + y, center.z + math.floor(z + 0.5))
 		data[i], param2[i] = content, hue
 	end
@@ -434,6 +442,10 @@ end
 
 -- Goes to a place that is already there.
 function scene.visit(place, callback)
+	if place.waiting then
+		place.waiting[#place.waiting + 1] = callback
+		return
+	end
 	with_area(place, function()
 		if not is_standing(place) then
 			spawn_objects(place)
@@ -442,14 +454,101 @@ function scene.visit(place, callback)
 	end)
 end
 
--- Shows new content in the same place, for everybody who is there.
+-- Bits of light that rise from the island while it is gone.
+local function add_sparks(place)
+	local center, radius = place.plot.center, place.plot.radius
+	local color = layout.hex(layout.site_color(scene.hue(place.page.url)))
+	core.add_particlespawner({
+		amount = 25 * radius,
+		time = 2 * DISSOLVE_STEPS * DISSOLVE_TIME,
+		pos = {min = vector.offset(center, -radius, -1, -radius),
+			max = vector.offset(center, radius, (place.rings - 1) * layout.TIER, radius)},
+		vel = {min = vector.new(-0.3, 1, -0.3), max = vector.new(0.3, 4, 0.3)},
+		exptime = {min = 0.4, max = 1},
+		size = {min = 0.5, max = 1.5},
+		texture = "[fill:2x2:" .. color,
+		glow = 14,
+	})
+end
+
+local function remove_objects_beyond(place, distance)
+	local center = place.plot.center
+	for _, object in ipairs(place.objects) do
+		local pos = object:get_pos()
+		if pos and math.hypot(pos.x - center.x, pos.z - center.z) >= distance then
+			object:remove()
+		end
+	end
+end
+
+-- The new island may be higher where somebody stands.
+local function lift_players(place)
+	local center = place.plot.center
+	for _, player in ipairs(core.get_connected_players()) do
+		local state = smolrunner.nav.state(player)
+		if state and state.place == place then
+			local offset = player:get_pos() - center
+			local r = math.hypot(offset.x, offset.z)
+			local ground = (layout.ring_at(r) - 1) * layout.TIER - 0.5
+			if r < place.plot.radius and offset.y < ground then
+				player:set_pos(vector.new(center.x + offset.x, ground, center.z + offset.z))
+			end
+		end
+	end
+end
+
+-- Shows new content in the same place, for everybody who is there. They see it
+-- dissolve and come back; until then place.waiting is set and nav.lua holds them
+-- where they are, because there is no ground.
 function scene.rebuild(place, page, part, callback)
-	fill(place, page, part)
-	with_area(place, function()
+	place.next = {page, part}
+	if place.waiting then
+		place.waiting[#place.waiting + 1] = callback
+		return
+	end
+	place.waiting = {callback}
+
+	local function finish()
+		if place.next then  -- loaded once more in the meantime
+			fill(place, unpack(place.next))
+			place.next = nil
+		end
 		build_terrain(place, BRIDGE_END)
 		repair_bridges(place.plot)
 		spawn_objects(place)
-		callback(place)
+		lift_players(place)
+		local waiting = place.waiting
+		place.waiting = nil
+		place.pending = place.pending - 1
+		for _, done in ipairs(waiting) do
+			done(place)
+		end
+	end
+	local function grow(step)
+		if step == DISSOLVE_STEPS or place.next then
+			return finish()
+		end
+		build_terrain(place, 0, step / DISSOLVE_STEPS)
+		core.after(DISSOLVE_TIME, grow, step + 1)
+	end
+	local function dissolve(step)
+		local extent = step / DISSOLVE_STEPS
+		remove_objects_beyond(place, extent * place.plot.radius)
+		build_terrain(place, 0, extent)
+		if step > 0 then
+			return core.after(DISSOLVE_TIME, dissolve, step - 1)
+		end
+		fill(place, unpack(place.next))
+		place.next = nil
+		core.after(DISSOLVE_TIME, grow, 1)
+	end
+	with_area(place, function()
+		place.pending = place.pending + 1  -- nobody may build here until it is done
+		if not has_company(place) then
+			return finish()
+		end
+		add_sparks(place)
+		core.after(DISSOLVE_TIME, dissolve, DISSOLVE_STEPS - 1)
 	end)
 end
 

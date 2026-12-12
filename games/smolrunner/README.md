@@ -26,7 +26,7 @@ Your computer contacts the sites you open directly, as a web browser would, so t
 
 ## Controls
 
-Click a thing to open it, also from far away. The small things at the entrance go forward, up and home, let you type an address, read the page as text, and keep bookmarks. The pillar in the middle leads back. `K` flies, and `I` shows the same controls anywhere. `/go <address>` opens an address.
+Click a thing to open it, also from far away. The small things at the entrance go forward, up and home, load the page again, let you type an address, read the page as text, and keep bookmarks. The pillar in the middle leads back. `K` flies, and `I` shows the same controls anywhere. `/go <address>` opens an address.
 
 ## Licence
 

@@ -1,5 +1,6 @@
 """Web pages in a real client, with and without the helper. Takes about two minutes."""
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -94,6 +95,39 @@ class WebPages(Game):
     def test_missing_page(self):
         self.open(self.base + "/missing")
         self.player.expect_window("404")
+
+
+    def test_reload(self):
+        """The island dissolves and comes back with the new page; the player stays where they are."""
+        self.addCleanup(PAGES.pop, "/news")
+        PAGES["/news"] = (200, {}, b"<title>Old</title><a href='/'>1</a>")
+        self.open(self.base + "/news")
+        self.expect_address(self.base + "/news")
+        self.player.run("""p:set_pos(center + vector.new(3, -0.5, -5))
+            LOWEST, GONE = 0, false
+            core.register_globalstep(function()
+                local p = PL("alice")
+                if not p or not center then return end
+                LOWEST = math.min(LOWEST, p:get_pos().y - center.y)
+                GONE = GONE or core.get_node(vector.offset(center, 3, -1, -5)).name == "air"
+            end)""")
+        PAGES["/news"] = (200, {}, b"<title>New</title>" + b"".join(b"<p><a href='/%d'>x</a>" % i for i in range(3)))
+        self.player.click_control("reload")
+        self.rig.wait_for(lambda: self.player.get("place.page.title") == "New", 20, "the new page")
+        self.rig.wait_for(lambda: self.player.get("place.waiting == nil") == "true", 20, "the island to be back")
+        time.sleep(1)
+        self.assertEqual(self.rig.lua("return GONE"), "true")
+        self.assertGreater(float(self.rig.lua("return LOWEST")), -0.7)
+        self.assertEqual(self.player.get(STANDS_AS % "places"), "3")
+        self.assertEqual(self.player.get("#s.history == s.index and #place.objects > 0"), "true")
+        self.assertEqual(self.player.get("p:get_physics_override().gravity"), "1")
+
+        # A page that cannot be loaded leaves the island alone.
+        PAGES["/news"] = (404, {}, b"")
+        self.player.act("reload")
+        self.player.expect_window("404")
+        self.assertEqual(self.player.get("place.page.title"), "New")
+        self.assertEqual(self.player.get("#place.objects > 0 and place.waiting == nil"), "true")
 
 
 class WithoutHelper(WebPages):

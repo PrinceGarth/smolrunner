@@ -293,6 +293,22 @@ class Client:
         time.sleep(2)
         self.send("b 3")
 
+    def click_control(self, action):
+        """Aim at a control from the entrance and press the right mouse button."""
+        self.run(f"""p:set_pos(center + smolrunner.scene.ENTRANCE)
+            local eye = p:get_pos() eye.y = eye.y + 1.625
+            for _, object in ipairs(s.place.objects) do
+                local exhibit = object:get_luaentity().exhibit
+                if exhibit and exhibit.action == "{action}" then
+                    local d = vector.direction(eye, object:get_pos())
+                    p:set_look_horizontal(core.dir_to_yaw(d)) p:set_look_vertical(-math.asin(d.y))
+                    return
+                end
+            end
+            error("no such control")""")
+        time.sleep(2)
+        self.send("b 3")
+
     def send(self, *events):
         """Feed events to the client; input_shim.c lists them."""
         tmp = self.dir / "events.tmp"

@@ -50,7 +50,16 @@ local WALK_SPEED, BRIDGE_SPEED = 1.5, 3
 local function set_speed(player, state, speed)
 	if state.speed ~= speed then
 		state.speed = speed
-		player:set_physics_override({speed = speed, gravity = 1})
+		player:set_physics_override({speed = speed, gravity = 1, jump = 1})
+	end
+end
+
+-- Keeps the player where they are while the ground is gone.
+local function hold(player, state)
+	if state.speed ~= 0 then
+		state.speed = 0
+		player:set_physics_override({speed = 0, gravity = 0, jump = 0})
+		player:add_velocity(-player:get_velocity())
 	end
 end
 
@@ -252,7 +261,7 @@ function nav.open(player, url, opts)
 	local known = entry and scene.is_valid(entry.place) and entry.place.page
 	if built_in then
 		-- Keep the place as it is unless something changed, such as a bookmark.
-		if known and core.serialize(known) == core.serialize(built_in) then
+		if known and not opts.fresh and core.serialize(known) == core.serialize(built_in) then
 			built_in = known
 		end
 		return enter(player, state, built_in, opts)
@@ -396,7 +405,9 @@ core.register_globalstep(function()
 	for _, player in ipairs(core.get_connected_players()) do
 		local state = nav.state(player)
 		local place = state and state.place
-		if place and not state.crossing then
+		if place and place.waiting and not state.crossing then
+			hold(player, state)
+		elseif place and not state.crossing then
 			local offset = player:get_pos() - place.plot.center
 			local side = offset.z > NORTH_LINE and 1 or offset.z < SOUTH_LINE and -1
 			if side and state.history[state.index + side] and offset.y > -3 then

@@ -132,6 +132,15 @@ def forward(d):
 
 
 @icon
+def reload(d):
+    d.ellipse((1, 1, 14, 14), "#6fe39a")
+    d.ellipse((4, 4, 11, 11), (0, 0, 0, 0))
+    d.rectangle((8, 0, 15, 7), (0, 0, 0, 0))
+    d.polygon([(8, 0), (8, 5), (13, 3)], "#6fe39a")
+    d.polygon([(8, 0), (8, 6), (12, 3)], "#6fe39a")
+
+
+@icon
 def up(d):
     d.polygon([(5, 15), (5, 8), (1, 8), (8, 0), (14, 8), (10, 8), (10, 15)], "#ffd878")
 
