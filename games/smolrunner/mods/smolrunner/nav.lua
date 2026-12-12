@@ -127,14 +127,6 @@ local function arrive(player, state, place, entry, opts)
 	reader.update_panel(player)
 end
 
-local function text_size(page)
-	local n = 0
-	for _, line in ipairs(page.lines) do
-		n = n + (line.t == "link" and 0 or #line.s)
-	end
-	return n
-end
-
 local function enter(player, state, page, opts)
 	local name, request, part = player:get_player_name(), state.request, opts.part or 1
 	local key = page.url .. " " .. part
@@ -148,7 +140,7 @@ local function enter(player, state, page, opts)
 		end
 		set_status(player, "")
 		arrive(player, state, place, {url = page.url, title = page.title, part = part}, opts)
-		if page.format == "gemtext" and not opts.index and part == 1 and text_size(page) > MUCH_TEXT then
+		if page.format == "gemtext" and not opts.index and part == 1 and layout.text_size(page) > MUCH_TEXT then
 			reader.page(name, page)
 		end
 	end

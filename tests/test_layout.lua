@@ -86,6 +86,29 @@ for n = 1, layout.MAX_EXHIBITS + 1 do
 end
 local first = layout.spiral(1)[1]
 assert(math.abs(first.angle) < 0.5 and math.abs(math.sqrt(first.x ^ 2 + first.z ^ 2) - layout.FIRST_RADIUS) < 1)
+
+do
+	-- A web paragraph: its text becomes a sign, then every link in it a thing.
+	local function span(s, to) return {s = s, url = to, icon = to and "web"} end
+	local web = {format = "html", url = "http://h/", lines = {
+		link("first"),
+		{t = "text", s = "See one and two", spans = {span("See "), span("one", "http://h/1"), span(" and "), span("two", "http://h/2")}},
+		{t = "link", s = "one again", url = "http://h/1", icon = "web"},
+		{t = "link", s = "Search", url = "http://h/1", icon = "search", ask = {field = "q", hidden = {}, prompt = "Search"}},
+	}}
+	local e = layout.exhibits(web)
+	assert(#e == 5)
+	assert(e[2].icon == "info" and e[2].name == "See one and two" and e[2].line == 2)
+	assert(e[3].name == "one" and e[3].url == "http://h/1" and e[3].number == 2)
+	assert(e[4].name == "two")
+	assert(e[5].ask.field == "q", "a search form is not a repeated link")
+	assert(layout.count_links(web) == 5)
+	assert(layout.text_size(web) == #"See " + #" and ")
+
+	-- Only web pages drop repeated links; menus stay exactly as they were served.
+	local twice = {format = "menu", url = "gopher://h/", lines = {link("a"), link("a")}}
+	assert(#layout.exhibits(twice) == 2)
+end
 print("layout: ok")
 
 -- Every search result has floor around it: none stands on the island's rim.

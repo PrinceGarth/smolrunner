@@ -19,6 +19,21 @@ local function squeeze(s)
 	return (s:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
 end
 
+-- The links of a line: the line itself, or those of its spans that lead
+-- somewhere. Text lines of web pages have spans: pieces {s, url, icon, ...}.
+local function links_of(line)
+	if line.t == "link" then
+		return {line}
+	end
+	local out = {}
+	for _, span in ipairs(line.spans or {}) do
+		if span.url then
+			out[#out + 1] = span
+		end
+	end
+	return out
+end
+
 -- Splits a page into a banner (text before the first link) and exhibits.
 -- Text between links becomes an "info" exhibit. Returns the exhibits of the
 -- given part; long pages have several parts, chained by "more" exhibits.
@@ -43,13 +58,20 @@ function layout.exhibits(page, part)
 		end
 		run = {}
 	end
+	local seen = {}
 	for n, line in ipairs(page.lines) do
-		if line.t == "link" then
-			flush()
-			seen_link = true
-			all[#all + 1] = {icon = line.icon or "web", name = squeeze(line.s), url = line.url}
-		else
+		if line.t ~= "link" then
 			run[#run + 1] = {s = line.s, t = line.t, n = n}
+		end
+		for _, link in ipairs(links_of(line)) do
+			-- Web pages link to the same address again and again.
+			local repeated = page.format == "html" and not link.ask and seen[link.url]
+			if not repeated then
+				flush()
+				seen_link = true
+				seen[link.url] = not link.ask or seen[link.url]
+				all[#all + 1] = {icon = link.icon or "web", name = squeeze(link.s), url = link.url, ask = link.ask}
+			end
 		end
 	end
 	flush()
@@ -80,8 +102,17 @@ end
 function layout.count_links(page)
 	local n = 0
 	for _, line in ipairs(page.lines) do
-		if line.t == "link" then
-			n = n + 1
+		n = n + #links_of(line)
+	end
+	return n
+end
+
+-- How much there is to read, in bytes. Links do not count.
+function layout.text_size(page)
+	local n = 0
+	for _, line in ipairs(page.lines) do
+		for _, piece in ipairs(line.spans or {line}) do
+			n = n + (line.t ~= "link" and not piece.url and #piece.s or 0)
 		end
 	end
 	return n
