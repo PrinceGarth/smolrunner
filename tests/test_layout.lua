@@ -26,6 +26,20 @@ local again = layout.exhibits({url = "http://h/", format = "html", lines = {
 }})
 assert(#again == 2 and again[1].name == "My cat" and again[2].name == "b")
 
+-- "here" means nothing without the sentence around it.
+local function name_of(s, url, made_up)
+	local lines = {made_up and {t = "link", s = made_up, url = url, made_up = true}}
+	lines[#lines + 1] = {t = "text", s = s, spans = {{s = s, url = url}}}
+	return layout.exhibits({url = "http://h/", format = "html", lines = lines})[1].name
+end
+assert(name_of("here", "http://h/a/My%20cats.html?x=/y") == "here (My cats.html)")
+assert(name_of("Click HERE!", "http://h/pics/") == "Click HERE! (pics)")
+assert(name_of("this", "http://h.org/") == "this (h.org)")
+assert(name_of("here", "mailto:me@h.org") == "here (me@h.org)")
+assert(name_of("Here and there", "http://h/a") == "Here and there")
+assert(name_of("here", "http://h/a.html", "a.html (picture: b.gif)") == "a.html (picture: b.gif)")
+assert(#name_of("here", "http://h/" .. ("a"):rep(300)) < 60)
+
 -- Long pages are split without losing or repeating anything.
 local long = {url = "gopher://h/", lines = {}}
 for i = 1, 301 do long.lines[i] = link("n" .. i) end

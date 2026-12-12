@@ -34,6 +34,28 @@ local function links_of(line)
 	return out
 end
 
+-- Names that only make sense in their sentence.
+local VAGUE = {}
+for name in ("here|click here|click|this|this page|this link|this site|link|more|read more|see more|go|go here|"
+		.. "look here|see here|over here|right here|hier|ici"):gmatch("[^|]+") do
+	VAGUE[name] = true
+end
+
+local function is_vague(name)
+	return VAGUE[squeeze(name:lower():gsub("[^%w\128-\255]+", " "))]
+end
+
+-- The name of a thing, with a hint at where it leads if it needs one.
+local function thing_name(link)
+	local name = squeeze(link.s)
+	if not is_vague(name) then
+		return name
+	end
+	local path = link.url:gsub("[?#].*", ""):gsub("^%a[%w+.-]*:/*", ""):gsub("/+$", "")
+	local last = (path:match("^.*/(.*)$") or path):gsub("%%20", " ")
+	return #last > 0 and #last <= 40 and ("%s (%s)"):format(name, last) or name
+end
+
 -- Splits a page into a banner (text before the first link) and exhibits.
 -- Text between links becomes an "info" exhibit. Returns the exhibits of the
 -- given part; long pages have several parts, chained by "more" exhibits.
@@ -74,12 +96,12 @@ function layout.exhibits(page, part)
 			if not before then
 				flush()
 				seen_link = true
-				local exhibit = {icon = link.icon or "web", name = squeeze(link.s), url = link.url, ask = link.ask}
+				local exhibit = {icon = link.icon or "web", name = thing_name(link), url = link.url, ask = link.ask}
 				all[#all + 1] = exhibit
 				if not link.ask then
 					seen[link.url] = {exhibit = exhibit, made_up = link.made_up}
 				end
-			elseif before.made_up and not link.made_up then
+			elseif before.made_up and not link.made_up and not is_vague(link.s) then
 				before.exhibit.name, before.made_up = squeeze(link.s), nil
 			end
 		end
