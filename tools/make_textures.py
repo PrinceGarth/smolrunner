@@ -8,7 +8,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 OUT = Path(__file__).parent.parent / "games/smolrunner/mods/smolrunner/textures"
 GLYPH_W, GLYPH_H = 12, 22
@@ -183,6 +183,13 @@ def bookmark(d):
 
 
 @icon
+def unbookmark(d):
+    bookmark(d)
+    d.line((1, 13, 14, 2), "#10131c", 5)
+    d.line((1, 13, 14, 2), "#f4f4fa", 2)
+
+
+@icon
 def bookmarks(d):
     d.rectangle((0, 0, 15, 15), "#7a4a24")
     d.rectangle((1, 1, 14, 6), "#3a2416")
@@ -190,6 +197,72 @@ def bookmarks(d):
     for x, top, colour in ((2, 2, "#ff6f91"), (5, 1, "#8fc7ff"), (8, 3, "#ffd878"), (11, 2, "#6fe39a")):
         d.rectangle((x, top, x + 1, 6), colour)
         d.rectangle((13 - x, top + 8, 14 - x, 14), colour)
+
+
+def logo():
+    """The icon in Luanti's menu: a gopher with a glowing visor over a neon grid."""
+    size = 1024
+    cyan, pink = (40, 225, 255), (255, 60, 170)
+
+    def layer():
+        img = Image.new("RGBA", (size, size))
+        return img, ImageDraw.Draw(img)
+
+    def glow(img, *radii):
+        out = Image.new("RGBA", img.size)
+        for radius in radii:
+            out.alpha_composite(img.filter(ImageFilter.GaussianBlur(radius)))
+        out.alpha_composite(img)
+        return out
+
+    shape = Image.new("L", (size, size))
+    ImageDraw.Draw(shape).rounded_rectangle((40, 40, 983, 983), 210, 255)
+    picture = Image.new("RGBA", (size, size), (9, 8, 24, 255))
+
+    grid, d = layer()
+    for x in range(-14, 15):
+        d.line((512 + x * 34, 640, 512 + x * 190, 1024), (*pink, 255), 9)
+    for i in range(7):
+        y = 640 + 384 * (i / 6) ** 1.7
+        d.line((0, y, size, y), (*pink, 255), 9)
+    picture.alpha_composite(glow(grid, 22))
+
+    fur, dark, light = "#b9783f", "#7c4a22", "#ecc796"
+    body, d = layer()
+    for side in (-1, 1):
+        d.ellipse((512 + side * 225 - 90, 150, 512 + side * 225 + 90, 330), fur)
+        d.ellipse((512 + side * 225 - 48, 192, 512 + side * 225 + 48, 288), dark)
+    d.rounded_rectangle((232, 170, 792, 1100), 270, fur)
+    d.ellipse((352, 560, 672, 800), light)
+    d.rounded_rectangle((452, 730, 572, 850), 22, "#ffffff")
+    d.line((512, 735, 512, 850), "#b9b3a8", 9)
+    d.ellipse((440, 575, 584, 675), "#2a1712")
+    halo = Image.new("RGBA", (size, size), (*cyan, 0))
+    halo.putalpha(body.getchannel("A").filter(ImageFilter.GaussianBlur(34)).point(lambda a: a * 2 // 3))
+    picture.alpha_composite(halo)
+    picture.alpha_composite(body)
+
+    visor, d = layer()
+    d.rounded_rectangle((176, 330, 848, 540), 84, (*cyan, 255))
+    picture.alpha_composite(glow(visor, 46, 20))
+    band = Image.new("RGBA", (size, size))
+    for y in range(350, 521):
+        t = (y - 350) / 170
+        ImageDraw.Draw(band).line((0, y, size, y), tuple(round(a + (b - a) * t) for a, b in zip((8, 60, 110), (190, 30, 130))) + (255,))
+    inside = Image.new("L", (size, size))
+    ImageDraw.Draw(inside).rounded_rectangle((200, 354, 824, 516), 62, 255)
+    picture.paste(band, (0, 0), inside)
+    shine, d = layer()
+    d.polygon([(290, 354), (400, 354), (330, 516), (220, 516)], (255, 255, 255, 150))
+    d.polygon([(440, 354), (475, 354), (405, 516), (370, 516)], (255, 255, 255, 110))
+    picture.paste(Image.alpha_composite(picture, shine), (0, 0), inside)
+
+    border, d = layer()
+    d.rounded_rectangle((52, 52, 971, 971), 198, outline=(*cyan, 255), width=26)
+    picture.alpha_composite(glow(border, 24))
+    out = Image.new("RGBA", (size, size))
+    out.paste(picture, (0, 0), shape)
+    return out.resize((256, 256), Image.LANCZOS)
 
 
 def wanted(code):
@@ -251,7 +324,7 @@ def main():
     d.ellipse((3, 43, 13, 47), "#6e4523")
     d.ellipse((18, 43, 28, 47), "#6e4523")
     g.save(OUT / "smolrunner_gopher.png")
-    g.crop((2, 0, 30, 28)).resize((224, 224), Image.NEAREST).save(OUT.parents[2] / "menu/icon.png")
+    logo().save(OUT.parents[2] / "menu/icon.png", optimize=True)
     if len(sys.argv) > 1:
         glyphs(sys.argv[1])
 

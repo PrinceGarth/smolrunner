@@ -27,6 +27,15 @@ function home.bookmarks(name)
 	return core.deserialize(storage:get_string("bookmarks:" .. name), true) or {}
 end
 
+function home.is_bookmarked(name, url)
+	for _, mark in ipairs(home.bookmarks(name)) do
+		if mark.url == url then
+			return true
+		end
+	end
+	return false
+end
+
 -- Adds or removes; returns true if the address is bookmarked afterwards.
 function home.toggle_bookmark(name, url, title)
 	local marks, found = home.bookmarks(name), false

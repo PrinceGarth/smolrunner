@@ -185,8 +185,60 @@ class WebPages(Game):
         self.assertEqual(self.player.get("#place.objects > 0 and place.waiting == nil"), "true")
 
 
+    def test_bookmark_button(self):
+        """It shows what a click would do, for each player."""
+        seen = ("(function() for _, o in ipairs(place.objects) do local e = o:get_luaentity().exhibit "
+                "if e and e.action == 'bookmark' and o:get_observers().alice then "
+                "return o:get_properties().wield_item end end end)()")
+        self.open(self.base + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        self.assertEqual(self.player.get(seen), "smolrunner:icon_bookmark")
+        self.player.click_control("bookmark")
+        self.rig.wait_for(lambda: self.player.get(seen) == "smolrunner:icon_unbookmark", 10, "the other button")
+        self.assertEqual(self.player.get("#smolrunner.home.bookmarks('alice')"), "1")
+        time.sleep(1)
+        self.player.click_control("bookmark")
+        self.rig.wait_for(lambda: self.player.get(seen) == "smolrunner:icon_bookmark", 10, "the first button")
+        self.assertEqual(self.player.get("#smolrunner.home.bookmarks('alice')"), "0")
+
+
+class History(Game):
+    options = {"helper": False}
+
+    def test_history_stays(self):
+        for path in ("/", "/two.html"):
+            self.open(self.base + path)
+            self.expect_address(self.base + path)
+        self.player.leave()
+        self.player.dir.rename(self.player.dir.with_name("before"))
+        type(self).player = Client(self.rig, "alice")
+        urls = "(function() local out = {} for i, e in ipairs(s.history) do out[i] = e.url end return table.concat(out, ' ') end)()"
+        home = "about:home"
+        self.assertEqual(self.player.get(urls), f"{home} {self.base}/ {self.base}/two.html {home}")
+        self.expect_address(home)
+        self.player.act("back")
+        self.expect_address(self.base + "/two.html")
+        self.player.act("back")
+        self.expect_address(self.base + "/")
+        self.player.act("forward")
+        self.player.act("forward")
+        self.expect_address(home)
+        self.player.run('for _, f in ipairs(core.registered_on_player_receive_fields) do if f(p, "", {clear = "x"}) then break end end')
+        self.assertEqual(self.player.get(urls), home)
+        self.assertEqual(self.player.get("s.index .. ' ' .. #s.signposts"), "1 0")
+
+
 class WithoutHelper(WebPages):
     options = {"helper": False}
+
+    def test_address_after_redirect(self):
+        """Luanti does not know it, so the page has to tell."""
+        PAGES["/random"] = (302, {"Location": "/wiki/Cat"}, b"")
+        PAGES["/wiki/Cat"] = (200, {}, b"<title>Cat</title><link rel=canonical href='/wiki/Cat'><a href='/'>x</a>")
+        self.addCleanup(PAGES.pop, "/random")
+        self.addCleanup(PAGES.pop, "/wiki/Cat")
+        self.open(self.base + "/random")
+        self.expect_address(self.base + "/wiki/Cat")
 
     def test_picture(self):
         self.open(self.base + "/a.gif")

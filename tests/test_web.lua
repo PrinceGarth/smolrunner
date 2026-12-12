@@ -64,6 +64,17 @@ page = open("http://h/a.txt")
 assert(page.kind == "page" and page.lines[2].s == "caf\195\169" and page.up == "http://h/" and page.title == "a.txt")
 site["http://h/b/"] = {200, "<p>no title"}
 same(open("http://h/b/").title, "b")
+-- Luanti does not tell where a redirect led, but many pages name their address.
+for _, case in ipairs({
+	{"http://h/random", "/wiki/Cat", "http://h/wiki/Cat"}, {"http://www.h/r", "https://h/Cat", "https://h/Cat"},
+	{"http://h/r", "http://evil/Cat", "http://h/r"}, {"http://h/r", "javascript:x", "http://h/r"},
+	-- Not if it seems to say less than the one that was asked for.
+	{"http://h/a/b.html", "http://h/", "http://h/a/b.html"}, {"http://h/s?q=x", "/s", "http://h/s?q=x"},
+	{"http://m/", "/Main", "http://m/Main"},
+}) do
+	site[case[1]] = {200, "<link rel='canonical' href='" .. case[2] .. "'><p>x"}
+	same(open(case[1]).url, case[3])
+end
 site["http://h/a.gif"] = {200, "GIF89a"}
 page = open("http://h/a.gif")
 assert(page.kind == "external" and page.url == "http://h/a.gif" and page.title == "a.gif" and page.picture)

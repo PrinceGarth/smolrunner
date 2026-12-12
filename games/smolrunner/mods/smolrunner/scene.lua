@@ -31,7 +31,7 @@ local CONTROLS = {
 	{"home", "Home", "Go to the start page"},
 	{"address", "Address", "Type a Gopher, Gemini or Nex address"},
 	{"read", "Read", "Read this page as text", "page"},
-	{"bookmark", "Bookmark", "Add this page to your bookmarks, or remove it"},
+	{"bookmark", "Bookmark", "Add this page to your bookmarks"},
 	{"bookmarks", "My marks", "Go to your bookmarks"},
 }
 local CONTROL_DISTANCE, CONTROL_SPACING = 6, 1.25
@@ -239,22 +239,56 @@ local function spawn_exhibit(place, i)
 	end
 end
 
+-- There are two bookmark buttons in the same spot, one to add and one to
+-- remove. Every player only sees the one that fits their own bookmarks.
+function scene.update_bookmark(place)
+	local has, has_not = {}, {}
+	for _, player in ipairs(core.get_connected_players()) do
+		local name = player:get_player_name()
+		local set = smolrunner.home.is_bookmarked(name, place.page.url) and has or has_not
+		set[name] = true
+	end
+	for set, objects in pairs({[has] = place.unmark or {}, [has_not] = place.mark or {}}) do
+		for _, object in pairs(objects) do
+			if object:get_pos() then
+				object:set_observers(set)
+			end
+		end
+	end
+end
+
+function scene.update_bookmarks()
+	for _, plot in pairs(plots) do
+		if plot.scene then
+			scene.update_bookmark(plot.scene)
+		end
+	end
+end
+
 local function spawn_objects(place)
 	clear_objects(place)
 	local center = place.plot.center
 	local site = site_color(place)
-	for i, control in ipairs(CONTROLS) do
+	local function add_control(i, action, icon, name, infotext)
 		local angle = (i - (#CONTROLS + 1) / 2) * CONTROL_SPACING / CONTROL_DISTANCE
 		local pos = center + scene.ENTRANCE
 			+ vector.new(math.sin(angle) * CONTROL_DISTANCE, 0, math.cos(angle) * CONTROL_DISTANCE)
-		local object = add_thing(place, vector.offset(pos, 0, 0.92, 0), -angle, control[4] or control[1],
-			{action = control[1], place = place}, control[3])
+		local object = add_thing(place, vector.offset(pos, 0, 0.92, 0), -angle, icon, {action = action, place = place}, infotext)
 		if object then
 			object:set_properties({visual_size = {x = 0.45, y = 0.45}, selectionbox = {-0.5, -0.7, -0.5, 0.5, 0.4, 0.5}})
 		end
-		add_label(place, "label", vector.offset(pos, 0, 0.05, 0), -angle, control[2], 1.15,
-			{columns = 9, lines = 1, grow_up = true, border = site})
+		return {object, (add_label(place, "label", vector.offset(pos, 0, 0.05, 0), -angle, name, 1.15,
+			{columns = math.max(9, #name), lines = 1, grow_up = true, border = site}))}
 	end
+	for i, control in ipairs(CONTROLS) do
+		local action, name, infotext, icon = unpack(control)
+		local objects = add_control(i, action, icon or action, name, infotext)
+		if action == "bookmark" then
+			place.mark, place.unmark = objects, add_control(i, action, "unbookmark", "Unbookmark",
+				"Remove this page from your bookmarks")
+		end
+	end
+	scene.update_bookmark(place)
 	-- The kiosk in the middle takes everybody back to where they came from.
 	local top = vector.offset(center, 0, KIOSK_HEIGHT - 0.5, 0)
 	add_thing(place, vector.offset(top, 0, 1.1, 0), 0, "back", {action = "back"},

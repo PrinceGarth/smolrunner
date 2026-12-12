@@ -254,6 +254,27 @@ local function connect(player, state)
 	end
 end
 
+-- The history outlives the world, but the islands do not.
+local HISTORY = "smolrunner:history"
+
+local function save_history(player, state)
+	local out = {}
+	for i, entry in ipairs(state.history) do
+		out[i] = {url = entry.url, title = entry.title, part = entry.part, search = entry.search}
+	end
+	player:get_meta():set_string(HISTORY, core.serialize(out))
+end
+
+local function load_history(player)
+	local out = {}
+	for _, entry in ipairs(core.deserialize(player:get_meta():get_string(HISTORY), true) or {}) do
+		if type(entry.url) == "string" and type(entry.title) == "string" and type(entry.part) == "number" then
+			out[#out + 1] = entry
+		end
+	end
+	return out
+end
+
 local function arrive(player, state, place, entry, opts)
 	local center = place.plot.center
 	local old, old_place = state.history[state.index], state.place
@@ -274,6 +295,7 @@ local function arrive(player, state, place, entry, opts)
 		end
 		state.index = #state.history
 	end
+	save_history(player, state)
 	local here = state.history[state.index]
 	here.place = place
 	state.place = place
@@ -538,7 +560,20 @@ function nav.bookmark(player)
 		return core.chat_send_player(name, "This place is always one click away; no bookmark needed.")
 	end
 	local added = home.toggle_bookmark(name, here.url, here.title)
+	scene.update_bookmarks()
 	core.chat_send_player(name, (added and "Bookmarked: " or "Bookmark removed: ") .. here.title)
+	reader.update_panel(player)
+end
+
+-- Forgets everything but the place the player is in.
+function nav.clear_history(player)
+	local state = nav.state(player)
+	if not state.place or state.crossing then
+		return
+	end
+	state.history, state.index = {state.history[state.index]}, 1
+	save_history(player, state)
+	connect(player, state)
 	reader.update_panel(player)
 end
 
@@ -547,11 +582,16 @@ function nav.join(player)
 		return player:hud_add({type = "text", position = {x = 0.5, y = 0}, offset = {x = 0, y = y},
 			alignment = {x = 0, y = 1}, number = color, size = {x = size, y = size}, text = "", z_index = 10})
 	end
+	local history = load_history(player)
+	if #history > 0 and history[#history].url == home.URL then
+		history[#history] = nil  -- the start page is opened again now
+	end
 	states[player:get_player_name()] = {
 		signposts = {},
-		history = {}, index = 0, request = 0,
+		history = history, index = #history, request = 0,
 		hud_title = text(10, 0xFFD878, 2), hud_url = text(50, 0xA8B4CC, 1), hud_status = text(78, 0x8DF0B1, 2),
 	}
+	scene.update_bookmarks()
 	nav.home(player)
 end
 

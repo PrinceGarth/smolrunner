@@ -501,7 +501,12 @@ local function host_of(address)
 	return address:match("^%a[%w+.-]*://([^/?]*)") or address
 end
 
--- HTML -> {title, lines, refresh = {url, delay}}. source must be UTF-8. final
+-- The same site with and without "www.".
+local function plain_host(address)
+	return (host_of(address):lower():gsub("^www%.", ""))
+end
+
+-- HTML -> {title, lines, canonical (the address the page gives itself), refresh = {url, delay}}. source must be UTF-8. final
 -- tells whether address is where the page really came from, after redirects.
 function html.parse(source, address, final)
 	local lower = source:lower()
@@ -710,11 +715,14 @@ function html.parse(source, address, final)
 				set_base(join(entities(attrs.href, true), address))
 			end
 		elseif name == "link" then
-			if not final and not has_base and not has_canonical and (attrs.rel or ""):lower() == "canonical" and attrs.href then
+			if not final and not has_canonical and (attrs.rel or ""):lower() == "canonical" and attrs.href then
 				has_canonical = true
 				local target = join(entities(attrs.href, true), address)
-				if target and here and host_of(target) == host_of(here) then
-					set_base(target)
+				if target and here and target:find("^https?:") and plain_host(target) == plain_host(here) then
+					page.canonical = target
+					if not has_base then
+						set_base(target)
+					end
 				end
 			end
 		elseif name == "br" then

@@ -236,7 +236,7 @@ function reader.update_panel(player)
 		("button[14.5,2.2;3,0.8;bookmark;%s]"):format(marked and "Unbookmark" or "Bookmark"),
 		"label[0.5,3.6;Bookmarks (double-click to open)]",
 		("textlist[0.5,3.9;8.3,7.1;marks;%s;0]"):format(table.concat(marks, ",")),
-		"label[9.2,3.6;History (double-click to open)]",
+		"label[9.2,3.6;History (double-click to open)]button[15.5,3.2;2,0.6;clear;Clear]",
 		("textlist[9.2,3.9;8.3,7.1;history;%s;%d]"):format(table.concat(past, ","), state.index),
 		smolrunner.fetcher.has_helper and ("checkbox[0.5,11.6;pictures;Show this site's pictures without a click;%s]")
 			:format(tostring(smolrunner.nav.loads_pictures(player))) or "",
@@ -258,6 +258,8 @@ local function panel_fields(player, fields)
 		nav.go_to_history(player, past)
 	elseif fields.go or fields.key_enter_field == "address" then
 		nav.open(player, fields.address or "")
+	elseif fields.clear then
+		nav.clear_history(player)
 	elseif fields.pictures then
 		nav.set_loads_pictures(player, fields.pictures == "true")
 	else
