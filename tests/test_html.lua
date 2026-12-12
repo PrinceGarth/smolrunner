@@ -73,7 +73,18 @@ same(links('<a href="a.png">p</a> <a href="a.txt">t</a> <a href="a.zip">z</a> <a
 -- Pictures
 same(links('<img src="cat.gif" alt="A cat"><img src="dog.gif"><img src="dot.gif" width=1 height=1>'),
 	"A cat>http://h/a/cat.gif>image|dog.gif>http://h/a/dog.gif>image")
-same(links('<a href="x"><img src="cat.gif" alt="A cat"></a>'), "A cat>http://h/a/x>web")
+-- A picture that is also a link is two things: where it leads, and the picture itself.
+same(links('<a href="x"><img src="cat.gif" alt="A cat"></a>'),
+	"A cat>http://h/a/x>web|Picture: A cat>http://h/a/cat.gif>image")
+same(links('<a href="http://wiby.me/"><img src="/about/wiby.gif"></a>'),
+	"wiby.me (picture: wiby.gif)>http://wiby.me/>web|Picture: wiby.gif>http://h/about/wiby.gif>image")
+same(links('<a href="x"><img src="cat.gif"> My cat</a>'), "My cat>http://h/a/x>web|Picture: cat.gif>http://h/a/cat.gif>image")
+same(show('<p>See <a href="/x"><img src="/cat.gif" alt="it"></a> now'), "text:See it now|link:Picture: it")
+-- ... but not buttons, thumbnails of the picture it leads to, or the same one again.
+same(links('<a href="x"><img src="b.gif" width=88 height=31></a>'), "x (picture: b.gif)>http://h/a/x>web")
+same(links('<a href="big.jpg"><img src="small.jpg" alt="Cat"></a>'), "Cat>http://h/a/big.jpg>image")
+same(links('<a href="x"><img src="c.gif" width="20%" alt=1></a><a href="y"><img src="c.gif" alt=2></a>'),
+	"1 >http://h/a/x>web|2>http://h/a/y>web|Picture: 1>http://h/a/c.gif>image")
 -- Frames and image maps
 same(links('<frameset><frame src="menu.html" name="Menu"><frame src="main.html"></frameset>'),
 	"Menu>http://h/a/menu.html>web|main.html>http://h/a/main.html>web")

@@ -145,8 +145,8 @@ class Fetcher:
         return page, blob
 
     def image_page(self, url, title, data):
-        data, ext, w, h = images.prepare(data)
-        return {"kind": "image", "url": url, "title": title, "ext": ext, "w": w, "h": h}, data
+        data, ext, w, h, animation = images.prepare(data)
+        return {"kind": "image", "url": url, "title": title, "ext": ext, "w": w, "h": h, **animation}, data
 
     # -- gopher -----------------------------------------------------------
 

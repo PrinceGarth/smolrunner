@@ -6,6 +6,7 @@ import os
 import socket
 import socketserver
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -97,7 +98,7 @@ class Parsing(unittest.TestCase):
 class Images(unittest.TestCase):
     def test_gif(self):
         self.assertEqual(images.decode_gif(GIF), (2, 1, b"\xff\0\0\xff\0\0\xff\xff"))
-        self.assertEqual(images.prepare(GIF)[1:], ("png", 2, 1))
+        self.assertEqual(images.prepare(GIF)[1:], ("png", 2, 1, {}))
 
     def test_gif_against_pillow(self):
         try:
@@ -111,6 +112,76 @@ class Images(unittest.TestCase):
             png = images.prepare(buf.getvalue())[0]
             got = Image.open(io.BytesIO(png)).convert("RGB")
             self.assertEqual(got.tobytes(), src.convert("RGB").tobytes())
+
+    def animation(self, sizes=(90, 60), count=6, **options):
+        """Returns the frames as Pillow sees them, and what the game gets."""
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        frames = []
+        for i in range(count):
+            frame = Image.new("RGBA", sizes)
+            ImageDraw.Draw(frame).ellipse((i * 7, i * 5, i * 7 + 30, i * 5 + 20), (40 * (i % 6), 200, 90, 255))
+            frames.append(frame)
+        buf = io.BytesIO()
+        frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], loop=0, **options)
+        data, ext, w, h, animation = images.prepare(buf.getvalue())
+        self.assertEqual((ext, w, h), ("png", *sizes))
+        gif, want = Image.open(buf), []
+        for i in range(gif.n_frames):
+            gif.seek(i)
+            want.append(gif.convert("RGBA"))
+        strip = Image.open(io.BytesIO(data))
+        height = strip.height // animation["frames"]
+        got = [strip.crop((0, y, strip.width, y + height)) for y in range(0, strip.height, height)]
+        return want, got, animation, buf.getvalue()
+
+    def same_picture(self, a, b):
+        from PIL import Image
+        black = Image.new("RGBA", a.size, "black")
+        self.assertEqual(Image.alpha_composite(black, a).tobytes(), Image.alpha_composite(black, b).tobytes())
+
+    def test_animation(self):
+        for disposal in (1, 2, 3):
+            with self.subTest(disposal=disposal):
+                want, got, animation, _ = self.animation(duration=80, disposal=disposal)
+                self.assertEqual(animation, {"frames": 6, "frame_time": 80})
+                for a, b in zip(want, got, strict=True):
+                    self.same_picture(a, b)
+
+    def test_animation_with_pauses(self):
+        want, got, animation, _ = self.animation(count=3, duration=[100, 300, 100], disposal=2)
+        self.assertEqual(animation, {"frames": 5, "frame_time": 100})
+        for i, b in zip((0, 1, 1, 1, 2), got, strict=True):
+            self.same_picture(want[i], b)
+
+    def test_animation_without_times(self):
+        """Like browsers, 0.1 seconds."""
+        self.assertEqual(self.animation(duration=0)[2]["frame_time"], 100)
+
+    def test_big_animation(self):
+        start = time.monotonic()
+        _, got, animation, _ = self.animation((800, 600), 60, duration=50, disposal=2)
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertLessEqual(sum(f.height for f in got), images.MAX_STRIP_HEIGHT)
+        self.assertAlmostEqual(animation["frames"] * animation["frame_time"], 3000, delta=100)
+        self.assertGreater(got[0].height, 99)
+
+    def test_hostile_animation(self):
+        """Many frames that each make a lot of work."""
+        head = b"GIF89a" + struct.pack("<HH", 3000, 3000) + b"\x80\0\0" + bytes(6)
+        for control, w, h in ((b"\x0c", 1, 1), (b"\x08", 3000, 3000), (b"\x04", 1, 1)):
+            frame = b"!\xf9\x04" + control + b"\0\0\0\0," + struct.pack("<HHHH", 0, 0, w, h) + b"\0\x02\x02D\x01\0"
+            start = time.monotonic()
+            images.prepare(head + frame * 100000 + b";")
+            self.assertLess(time.monotonic() - start, 8)
+
+    def test_broken_animation(self):
+        """What arrived is shown."""
+        want, _, _, data = self.animation(duration=80, disposal=2)
+        for end in range(len(data) // 2, len(data), 7):
+            images.prepare(data[:end])
 
     def test_garbage(self):
         for junk in (b"", b"GIF89a", GIF[:20], b"\xff\xd8\xff", b"hello"):

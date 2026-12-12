@@ -21,6 +21,10 @@ PAGES = {
     "/a.gif": (200, {"Content-Type": "image/gif"}, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9"
                                                    b"\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00"
                                                    b"\x02\x02D\x01\x00;"),
+    "/moving.gif": (200, {"Content-Type": "image/gif"}, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\xff\x00"
+                    + b"".join(b"!\xf9\x04\x00\x14\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02" + pixel
+                               + b"\x01\x00" for pixel in (b"D", b"L")) + b";"),
+    "/linked": (200, {}, b"<a href='/two.html'><img src='/moving.gif'></a>"),
 }
 
 
@@ -150,6 +154,13 @@ class WithHelper(WebPages):
     def test_gif(self):
         self.open(self.base + "/a.gif")
         self.player.expect_window("image[")
+
+    def test_moving_gif(self):
+        self.open(self.base + "/linked")
+        self.expect_address(self.base + "/linked")
+        self.player.click_link(2)
+        self.player.expect_window("animated_image[")
+        self.player.expect_window(";2;200]")
 
     def test_redirect(self):
         """Only the helper knows where a redirect leads, and with it where links start."""

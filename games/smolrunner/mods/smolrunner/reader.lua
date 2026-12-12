@@ -158,8 +158,12 @@ function reader.image(name, page, texture)
 	local scale = math.min(MAX_PICTURE_W / page.w, MAX_PICTURE_H / page.h)
 	local w, h = page.w * scale, page.h * scale
 	local width = math.max(w + 1, 8)
-	show(name, {}, ("size[%f,%f]label[0.5,0.5;%s]image[%f,1;%f,%f;%s]button_exit[%f,%f;2.5,0.8;quit;Close]")
-		:format(width, h + 2.2, esc(page.title), (width - w) / 2, w, h, esc(texture), width - 3, h + 1.2))
+	local place = ("%f,1;%f,%f"):format((width - w) / 2, w, h)
+	-- A moving picture has its frames below each other in the texture.
+	local picture = page.frames and ("animated_image[%s;picture;%s;%d;%d]"):format(place, esc(texture), page.frames, page.frame_time)
+		or ("image[%s;%s]"):format(place, esc(texture))
+	show(name, {}, ("size[%f,%f]label[0.5,0.5;%s]%sbutton_exit[%f,%f;2.5,0.8;quit;Close]")
+		:format(width, h + 2.2, esc(page.title), picture, width - 3, h + 1.2))
 end
 
 function reader.input(name, page)

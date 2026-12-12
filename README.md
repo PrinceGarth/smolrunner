@@ -47,7 +47,8 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
   [Wiby](https://wiby.me): text, links, pictures, frames and simple search forms.
   There is no JavaScript and no CSS, so big modern sites often show little.
   Certificates are always checked.
-- Gopher menus, text, searches, HTML files, PNG, JPEG and GIF pictures
+- Gopher menus, text, searches, HTML files, PNG, JPEG and GIF pictures.
+  GIFs move; big or long ones are shown smaller, with fewer frames, or only the beginning
 - Gemini pages, text, pictures, input prompts and redirects. Certificates are
   remembered on the first visit, and you are asked if one changes.
 - Nex directories, text and pictures (`nex://`)

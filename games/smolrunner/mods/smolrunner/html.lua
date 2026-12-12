@@ -339,6 +339,7 @@ local function new_writer()
 	local writer = {lines = {}, style = {b = 0, i = 0, mono = 0}, pre = 0, quote = 0}
 	local lines, style = writer.lines, writer.style
 	local spans, column, after_space, visible = {}, 0, true, false
+	local pictures = {}  -- link lines that follow the current line
 
 	local function kind()
 		return writer.pre > 0 and "pre" or writer.heading or writer.bullet and "list"
@@ -380,6 +381,10 @@ local function new_writer()
 		elseif keep then
 			lines[#lines + 1] = {t = t, s = ""}
 		end
+		for _, line in ipairs(pictures) do
+			lines[#lines + 1] = line
+		end
+		pictures = {}
 		spans, column, after_space, visible = {}, 0, true, false
 	end
 
@@ -440,6 +445,11 @@ local function new_writer()
 		end
 	end
 
+	-- Adds a picture that stands in a link, after the line it is in.
+	function writer.picture(name, target)
+		pictures[#pictures + 1] = {t = "link", s = "Picture: " .. name, url = target, icon = "image"}
+	end
+
 	-- Adds a name that is not part of the text, such as that of a picture.
 	function writer.name(text, link)
 		local around = writer.link == link and link or nil
@@ -454,13 +464,16 @@ local function new_writer()
 	return writer
 end
 
-local function is_tiny(attrs)
-	local function tiny(size)
-		size = tonumber((size or ""):match("^%s*(%d+)"))
-		return size and size <= 2
+-- Is the picture or frame known to be at most this many pixels wide or high?
+local function is_within(attrs, pixels)
+	local function within(size)
+		local number, unit = (size or ""):match("^%s*(%d+)%s*(%%?)")
+		return number and unit == "" and tonumber(number) <= pixels
 	end
-	return tiny(attrs.width) or tiny(attrs.height)
+	return within(attrs.width) or within(attrs.height)
 end
+
+local DOT, BUTTON = 2, 40
 
 local function host_of(address)
 	return address:match("^%a[%w+.-]*://([^/?]*)") or address
@@ -484,6 +497,7 @@ function html.parse(source, address, final)
 	local known = {}             -- href -> address, because resolving is slow
 	local icons, names = {}, {}  -- of addresses, for the same reason
 	local joined = 0             -- bytes
+	local shown = {}             -- addresses of pictures that stood in links
 
 	-- The address that something on the page leads to.
 	local function join(ref, from)
@@ -523,7 +537,7 @@ function html.parse(source, address, final)
 	local function end_link()
 		local link = writer.link
 		if link and not link.named and link.picture then
-			writer.name(link.picture, link)
+			writer.name(("%s (picture: %s)"):format(name_of(link.url), link.picture), link)
 		end
 		writer.link = nil
 	end
@@ -536,13 +550,19 @@ function html.parse(source, address, final)
 	local function picture(attrs)
 		local target = resolve(attrs.src)
 		local alt = tidy(attrs.alt or "")
-		if is_tiny(attrs) then
+		if is_within(attrs, DOT) then
 			return
 		elseif writer.link then
 			if alt ~= "" then
 				writer.name(alt, writer.link)
 			elseif target then
 				writer.link.picture = writer.link.picture or name_of(target)
+			end
+			-- The picture itself gets a place of its own, if it is more than a
+			-- button or a small version of the picture that the link leads to.
+			if target and writer.link.icon ~= "image" and not shown[target] and not is_within(attrs, BUTTON) then
+				shown[target] = true
+				writer.picture(alt ~= "" and alt or name_of(target), target)
 			end
 		elseif target then
 			named_link(target, alt, "image")
@@ -634,7 +654,7 @@ function html.parse(source, address, final)
 		elseif name == "img" then
 			picture(attrs)
 		elseif name == "frame" or name == "iframe" then
-			if not is_tiny(attrs) then
+			if not is_within(attrs, DOT) then
 				separate_link(attrs.src, attrs.title or attrs.name)
 			end
 		elseif name == "area" then

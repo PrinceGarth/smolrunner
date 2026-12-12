@@ -95,7 +95,8 @@ them. `html.parse(source, url)` returns `{title, lines, refresh}`.
 - **Inline:** `a`, `b`/`strong`, `i`/`em`, `code`/`tt`/`kbd`.
 - **Images:** a link with the `image` icon, named by its `alt` text or else its file
   name. Images that are 1 or 2 pixels wide or high are skipped. An image
-  inside a link only supplies the link's name.
+  inside a link supplies the link's name and is also a link of its own, in a line
+  after it, unless it is a button (at most 40 pixels) or a thumbnail.
 - **Frames:** `frame` and `iframe` become links, as do `area` elements of image maps.
 - **Forms:** see "Simple search forms" below.
 - **Left out entirely:** comments, `script`, `style`, `template`, other form fields, and
