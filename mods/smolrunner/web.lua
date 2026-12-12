@@ -53,12 +53,11 @@ function web.sniff(data, address)
 	if mark == "\255\254" or mark == "\254\255" then  -- UTF-16
 		start = smolrunner.html.decode(start)
 	end
-	if start:find("%z") then
-		return "other"
-	end
 	start = start:lower()
 	if start:find("^\239?\187?\191?%s*<[!?%a]") then
-		return "html"
+		return "html"  -- even with a stray zero byte in it
+	elseif start:find("%z") then
+		return "other"
 	elseif (address or ""):lower():find("%.txt$") then
 		return "text"  -- may well be about HTML
 	end

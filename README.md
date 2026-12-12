@@ -90,6 +90,8 @@ Started from Luanti's menu, it opens web pages only. Luanti has to allow it the 
   one the page names itself, if any. Otherwise the old address is shown, and
   relative links can occasionally be wrong
 - pages that are forwarded more than three times
+- pages in old Chinese, Japanese and Korean encodings. Those in UTF-8 and UTF-16, and the
+  usual encodings of European languages, work
 
 On a shared server without the helper, web pages are off unless its owner turns on
 `smolrunner_web_without_helper`, because the server would fetch any address a
