@@ -30,7 +30,7 @@ local CONTROLS = {
 	{"reload", "Reload", "Load this page again"},
 	{"up", "Up", "Go up one level on this site"},
 	{"home", "Home", "Go to the start page"},
-	{"address", "Address", "Type a Gopher, Gemini or Nex address"},
+	{"address", "Address", "Type a web, Gopher, Gemini or Nex address"},
 	{"read", "Read", "Read this page as text", "page"},
 	{"bookmark", "Bookmark", "Add this page to your bookmarks"},
 	{"bookmarks", "My marks", "Go to your bookmarks"},
