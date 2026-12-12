@@ -122,7 +122,8 @@ local function fetch(address, callback)
 		return ask_helper("/web?url=" .. core.urlencode(address), address, callback)
 	end
 	if is_download(address) then
-		return callback({kind = "external", url = address, title = name_of(address)})
+		return callback({kind = "external", url = address, title = name_of(address),
+			picture = address:lower():find("%.png$") or address:lower():find("%.jpe?g$") or address:lower():find("%.gif$")})
 	end
 	http.fetch({url = address, timeout = TIMEOUT, quiet = true}, function(result)
 		if result.timeout then

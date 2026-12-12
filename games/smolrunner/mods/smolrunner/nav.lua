@@ -150,7 +150,7 @@ local function put_up(place, exhibit, picture)
 end
 
 local function show_image(player, state, page, opts)
-	local name, request, place = player:get_player_name(), state.request, state.place
+	local name, request = player:get_player_name(), state.request
 	load_picture(name, state, page, function(picture)
 		player = online(name, state)
 		if not player or state.request ~= request then
@@ -161,7 +161,7 @@ local function show_image(player, state, page, opts)
 			reader.error(name, {url = page.url, message = "The picture could not be loaded."}, function()
 				nav.open(core.get_player_by_name(name), page.url, opts)
 			end)
-		elseif not (opts.exhibit and state.place == place and put_up(place, opts.exhibit, picture)) then
+		elseif not (opts.exhibit and put_up(opts.exhibit.place, opts.exhibit, picture)) then
 			reader.image(name, page, picture.files[state])
 		end
 	end)
@@ -454,15 +454,23 @@ function nav.activate(player, exhibit)
 	if repeated then
 		return
 	end
+	local place = exhibit.place or state.place
+	local elsewhere = place ~= state.place
 	if exhibit.line then
-		reader.page_at_line(player:get_player_name(), state.place.page, exhibit.line)
+		reader.page_at_line(player:get_player_name(), place.page, exhibit.line)
+	elseif elsewhere and exhibit.action == "read" then
+		reader.page(player:get_player_name(), place.page)
+	elseif elsewhere and exhibit.action == "up" then
+		nav.open(player, place.page.up or home.URL)
+	elseif elsewhere and (exhibit.action == "reload" or exhibit.action == "bookmark") then
+		core.chat_send_player(player:get_player_name(), "That belongs to another island. Go there first.")
 	elseif exhibit.action then
 		nav[exhibit.action](player)
 	elseif exhibit.screen then
 		enlarge(player, state, exhibit.screen)
 	elseif exhibit.part then
 		state.request = state.request + 1
-		enter(player, state, state.place.page, {part = exhibit.part})
+		enter(player, state, place.page, {part = exhibit.part})
 	else
 		nav.follow(player, exhibit, exhibit.name, exhibit)
 	end

@@ -86,6 +86,38 @@ class WebPages(Game):
         self.player.expect_window("Only text in a café")
         self.player.expect_window("Open in web browser")
 
+    def click_there(self, test, history=1):
+        """Click the first thing for which the Lua test(e) is true, on the island of a history entry."""
+        self.player.run(f"""s.last_click = nil
+            for _, object in ipairs(s.history[{history}].place.objects) do
+                local e = object:get_luaentity().exhibit
+                if e and ({test}) then return object:get_luaentity():on_rightclick(p) end
+            end
+            error("nothing to click")""")
+
+    def test_things_on_other_islands(self):
+        """They belong to the page of their own island."""
+        PAGES["/far"] = (200, {}, b"<title>Far</title><a href='/'>x</a><p>Words of far" + b"".join(
+            b"<p><a href='/n%d'>x</a>" % i for i in range(125)))
+        self.addCleanup(PAGES.pop, "/far")
+        self.open(self.base + "/far")
+        self.expect_address(self.base + "/far")
+        at = int(self.player.get("s.index"))
+        self.open(self.base + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        for test in ("e.line", "e.action == 'read'"):
+            self.player.run('FORM["alice"] = nil')
+            self.click_there(test, at)
+            self.player.expect_window("Words of far")
+            self.player.run('core.close_formspec("alice", "")')
+        # These are about the page the player is on, so they do nothing from afar.
+        for action in ("reload", "bookmark"):
+            self.click_there(f"e.action == '{action}'", at)
+        self.assertEqual(self.player.get("place.waiting == nil and #smolrunner.home.bookmarks('alice')"), "0")
+        self.click_there("e.part", at)
+        self.expect_address(self.base + "/far")
+        self.assertEqual(self.player.get("s.history[s.index].part"), "2")
+
     def test_foreign_links(self):
         """Links for other programs show their address, without asking any server."""
         PAGES["/other"] = (200, {}, b"<p><a href='mailto:me%2Bx@h.org?subject=Hi'>Mail me</a><p><a href='foo:bar baz'>Foo</a>")
@@ -158,7 +190,7 @@ class WithoutHelper(WebPages):
 
     def test_picture(self):
         self.open(self.base + "/a.gif")
-        self.player.expect_window("This cannot be shown here.")
+        self.player.expect_window("with the smolrunner helper")
 
     def test_needs_helper(self):
         self.open("gopher://x/")
@@ -225,6 +257,16 @@ class WithHelper(WebPages):
         self.assertEqual(asked, [])
         self.player.act("reload")
         self.rig.wait_for(lambda: self.player.get("place.waiting == nil and " + SCREENS) == "2", 20, "the screens to be back")
+
+    def test_screen_on_another_island(self):
+        self.open(self.base + "/linked")
+        self.expect_address(self.base + "/linked")
+        at = int(self.player.get("s.index"))
+        self.open(self.base + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        self.click_there("e.icon == 'image'", at)
+        self.rig.wait_for(lambda: self.player.get(f"s.history[{at}].place.exhibits[2].screen ~= nil") == "true", 20, "the screen")
+        self.expect_address(self.base + "/two.html")
 
     def test_many_screens(self):
         """Only the latest ones stay."""

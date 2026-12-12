@@ -215,7 +215,7 @@ local function spawn_exhibit(place, i)
 			{columns = 22, lines = 7, left = true, grow_up = true, color = "#c9d3e6", border = site_color(place, 0.5)})
 		if sign then
 			sign:set_properties({infotext = "Read this text"})
-			sign:get_luaentity().exhibit = {action = "read", line = exhibit.line}
+			sign:get_luaentity().exhibit = {action = "read", line = exhibit.line, place = place}
 		end
 	else
 		local height = 3.1
@@ -248,7 +248,7 @@ local function spawn_objects(place)
 		local pos = center + scene.ENTRANCE
 			+ vector.new(math.sin(angle) * CONTROL_DISTANCE, 0, math.cos(angle) * CONTROL_DISTANCE)
 		local object = add_thing(place, vector.offset(pos, 0, 0.92, 0), -angle, control[4] or control[1],
-			{action = control[1]}, control[3])
+			{action = control[1], place = place}, control[3])
 		if object then
 			object:set_properties({visual_size = {x = 0.45, y = 0.45}, selectionbox = {-0.5, -0.7, -0.5, 0.5, 0.4, 0.5}})
 		end
@@ -546,6 +546,9 @@ end
 local function fill(place, page, part)
 	place.page, place.built = page, os.time()
 	place.exhibits = layout.exhibits(page, part)
+	for _, exhibit in ipairs(place.exhibits) do
+		exhibit.place = place  -- things can be clicked from other islands
+	end
 	place.places, place.rings = (page.search and layout.spiral or layout.places)(#place.exhibits)
 	place.plot.radius = layout.ring_radius(place.rings) + 3
 end

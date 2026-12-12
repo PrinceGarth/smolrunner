@@ -182,6 +182,10 @@ function reader.external(name, page)
 	local web = page.url:find("^https?://%S+$")
 	local address, hint = page.url, web and "This cannot be shown here. You can open it in your web browser."
 		or "This kind of link cannot be shown here. Copy its address to open it in another program."
+	if page.picture then
+		hint = "Pictures can only be shown in the game with the smolrunner helper, a small program that is installed "
+			.. "separately. You can open this one in your web browser."
+	end
 	local mail = address:match("^mailto:([^?]+)")
 	if mail then
 		-- Without a subject and the like, because that is what mail programs take.
@@ -193,7 +197,7 @@ function reader.external(name, page)
 	end
 	show(name, {}, "size[14,5.2]"
 		.. ("label[0.5,0.6;%s]"):format(esc(page.title))
-		.. ("textarea[0.5,1.3;13,0.8;;;%s]"):format(hint)
+		.. ("textarea[0.5,1;13,1.2;;;%s]"):format(hint)
 		.. ("box[0.5,2.7;13,0.9;#26345a]field[0.5,2.7;13,0.9;copy;Address;%s]"):format(esc(address))
 		.. (web and ("button_url[0.5,4;4.5,0.8;web;Open in web browser;%s]"):format(esc(page.url)) or "")
 		.. "button_exit[10.5,4;3,0.8;quit;Close]")

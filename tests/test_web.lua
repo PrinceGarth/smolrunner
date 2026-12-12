@@ -66,7 +66,8 @@ site["http://h/b/"] = {200, "<p>no title"}
 same(open("http://h/b/").title, "b")
 site["http://h/a.gif"] = {200, "GIF89a"}
 page = open("http://h/a.gif")
-assert(page.kind == "external" and page.url == "http://h/a.gif" and page.title == "a.gif")
+assert(page.kind == "external" and page.url == "http://h/a.gif" and page.title == "a.gif" and page.picture)
+assert(not open("http://h/a.zip").picture)
 -- Luanti would load a file of any size into memory, so known downloads are not even tried.
 requested = {}
 for _, name in ipairs({"film.MP4", "disc.iso", "a/song.mp3", "a.zip", "photo.jpg"}) do
