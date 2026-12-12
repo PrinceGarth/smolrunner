@@ -29,12 +29,12 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
 | Input | What it does |
 |---|---|
 | Click (either button) | Open a thing, also from far away. A picture becomes a screen; click it again to see it large |
-| The small things at the entrance | Forward, reload, up, home, address, read as text, bookmark this page, your bookmarks |
+| The small things at the entrance | Forward, reload, up, home, address, read as text, bookmark this page (or remove the bookmark), your bookmarks |
 | The pillar in the middle of every island | Back to where you came from |
 | Walk over a bridge | Behind you: back to the page you came from. Straight ahead: forward again |
 | Walk into a terrace | Step up onto it, no jumping needed |
 | `K` | Fly |
-| `I` | The same controls anywhere, plus your history, and a switch to show pictures without a click (off at first) |
+| `I` | The same controls anywhere, plus your history (kept between sessions; "Clear" forgets it), and a switch to show pictures without a click (off at first) |
 | `/go <address>` | Open an address; `gopher://` may be left out |
 | `/open <number>` | Open the thing with this number |
 
@@ -73,7 +73,9 @@ ContentDB. It then opens web pages only. Luanti has to allow it the network: add
 
 - Gopher, Gemini and Nex
 - pictures inside the game; they open in your web browser
-- the address a page was forwarded to, so relative links can occasionally be wrong
+- the address a page was forwarded to. Luanti does not tell it, so the game uses the
+  one the page names itself, if any. Otherwise the old address is shown, and
+  relative links can occasionally be wrong
 
 On a shared server without the helper, web pages are off unless its owner turns on
 `smolrunner_web_without_helper`, because the server would fetch any address a

@@ -109,6 +109,21 @@ do
 	local twice = {format = "menu", url = "gopher://h/", lines = {link("a"), link("a")}}
 	assert(#layout.exhibits(twice) == 2)
 end
+-- The menus of a site are on islands of their own.
+do
+	local page = {format = "html", url = "u", lines = {}, menu_line = 131}
+	for i = 1, 130 + 140 do
+		page.lines[i] = {t = "link", s = "n" .. i, url = "u" .. i}
+	end
+	local function ends(part)
+		local all = layout.exhibits(page, part)
+		return ("%d %s %s>%s %s"):format(#all, all[1].name, all[#all].name, tostring(all[#all].part), tostring(all[#all - 1].part))
+	end
+	assert(ends(1) == "121 n1 10 more>2 nil", ends(1))
+	assert(ends(2) == "11 n121 Menus of this site (140)>3 nil", ends(2))
+	assert(ends(3) == "121 n131 20 more>4 nil", ends(3))
+	assert(ends(4) == "20 n251 n270>nil nil", ends(4))
+end
 print("layout: ok")
 
 -- Every search result has floor around it: none stands on the island's rim.

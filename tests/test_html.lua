@@ -50,6 +50,37 @@ for _, tag in ipairs({"<b>", "<div>", "<", "<a href=x>", "&", "<!--", "<p ", "<p
 end
 assert(#html.parse(("<p>x"):rep(30000), "http://h/").lines == 20001)
 
+-- Menus of bigger sites come after the content
+do
+	local function arranged(source)
+		local page, out = html.parse(source, "http://h/"), {}
+		for i, line in ipairs(page.lines) do
+			out[i] = (i == page.menu_line and "#" or "") .. line.s
+		end
+		return table.concat(out, "|")
+	end
+	local menu = ""
+	for i = 1, 15 do
+		menu = menu .. "<li><a href=/" .. i .. ">m</a>"
+	end
+	local m = ("|m"):rep(15)
+	local text = "<p>" .. ("Text "):rep(50) .. "</p>"
+	local t = ("Text "):rep(50):sub(1, -2)
+	same(arranged("<nav>" .. menu .. "</nav>" .. text), t .. "|#Menus of this site" .. m)
+	same(arranged("<div role=navigation><div>" .. menu .. "</div></div>" .. text), t .. "|#Menus of this site" .. m)
+	same(arranged("Top<main>" .. text .. "<nav>" .. menu .. "</nav>End</main>Foot"), t .. "|End|#Menus of this site|Top" .. m .. "|Foot")
+	same(arranged("<main><nav>" .. menu .. "</nav>" .. text), t .. "|#Menus of this site" .. m)
+	-- Side columns of small sites are worth seeing; the languages of Wikipedia are a menu.
+	same(arranged("<main>" .. text .. "</main><aside>" .. menu .. "</aside>"), t .. m)
+	same(arranged("<main><div class='x mw-portlet'>" .. menu .. "</div>" .. text .. "</main>"), t .. "|#Menus of this site" .. m)
+	-- Small menus are how one gets around a small site. Old pages have no such marks at all.
+	same(arranged("<nav><a href=/1>m</a></nav>" .. text), "m|" .. t)
+	same(arranged(menu .. text), m:sub(2) .. "|" .. t)
+	-- Nothing but menus, for example because an end tag is missing
+	same(arranged("<nav>" .. menu .. text), m:sub(2) .. "|" .. t)
+	same(show('<h2>A</h2><span class="mw-editsection">[<a href=/e>edit</a>]</span>b'), "h2:A|text:b")
+end
+
 -- Links, pictures, frames and forms
 local B = "http://h/a/b.html"
 local function links(source, address, final)

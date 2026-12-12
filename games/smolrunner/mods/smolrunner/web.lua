@@ -94,7 +94,7 @@ local function finish(page, result, empty_message)
 	end
 	for _, line in ipairs(result.lines) do
 		if line.s:find("%S") then
-			page.lines = result.lines
+			page.lines, page.menu_line = result.lines, result.menu_line
 			page.title = result.title or page.title or name_of(page.url)
 			page.up = page.up or urls.parent(page.url)
 			return page

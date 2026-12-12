@@ -118,6 +118,22 @@ class WebPages(Game):
         self.expect_address(self.base + "/far")
         self.assertEqual(self.player.get("s.history[s.index].part"), "2")
 
+    def test_menus(self):
+        """Big menus of a site are on the next island, not around the visitor."""
+        menu = b"".join(b"<li><a href='/m%d'>m</a>" % i for i in range(30))
+        PAGES["/wiki"] = (200, {}, b"<title>Wiki</title><nav>" + menu + b"</nav><main><p>" + b"Text " * 60
+                          + b"<a href='/two.html'>The link</a></main>")
+        self.addCleanup(PAGES.pop, "/wiki")
+        self.open(self.base + "/wiki")
+        self.expect_address(self.base + "/wiki")
+        names = "(function() local out = {} for i, e in ipairs(place.exhibits) do out[i] = e.name or '-' end return table.concat(out, '|') end)()"
+        seen = self.player.get(names)
+        self.assertIn("The link", seen)
+        self.assertTrue(seen.endswith("|Menus of this site (30)"), seen)
+        self.click_there("e.part", int(self.player.get("s.index")))
+        self.rig.wait_for(lambda: self.player.get("s.history[s.index].part") == "2", 10, "the menus")
+        self.rig.wait_for(lambda: self.player.get(names).count("m") >= 30, 10, "the menu links")
+
     def test_foreign_links(self):
         """Links for other programs show their address, without asking any server."""
         PAGES["/other"] = (200, {}, b"<p><a href='mailto:me%2Bx@h.org?subject=Hi'>Mail me</a><p><a href='foo:bar baz'>Foo</a>")

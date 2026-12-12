@@ -24,7 +24,9 @@ part that adds the protocols Luanti cannot speak.
 ### Non-goals
 
 - CSS, JavaScript, cookies, logins, and forms other than simple searches.
-- Finding the main content of big modern sites.
+- Finding the main content of big modern sites by guessing, as Trafilatura does.
+  Only what a page marks itself (`main`, `nav`, `footer`, roles, the portlets of
+  MediaWiki) is used: big menus go behind the content, and nothing is dropped.
 - FTP. It was considered and dropped.
 - Finger and Spartan. They are planned for the helper, do not depend on this
   work, and get their own design.

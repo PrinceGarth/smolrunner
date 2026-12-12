@@ -59,7 +59,12 @@ function layout.exhibits(page, part)
 		run = {}
 	end
 	local seen = {}
+	local menu  -- the first exhibit that belongs to the menus of the site
 	for n, line in ipairs(page.lines) do
+		if n == page.menu_line then
+			flush()
+			menu = #all + 1
+		end
 		if line.t ~= "link" then
 			run[#run + 1] = {s = line.s, t = line.t, n = n}
 		end
@@ -77,17 +82,30 @@ function layout.exhibits(page, part)
 	flush()
 	if page.sign then
 		table.insert(all, 1, {icon = "info", name = page.sign, line = 1})
+		menu = menu and menu + 1
 	end
 
 	part = part or 1
-	local first = (part - 1) * layout.MAX_EXHIBITS + 1
-	local last = math.min(#all, first + layout.MAX_EXHIBITS - 1)
+	-- The menus start a part of their own.
+	local content = menu and menu - 1 or #all
+	local content_parts = math.max(1, math.ceil(content / layout.MAX_EXHIBITS))
+	local first, stop = (part - 1) * layout.MAX_EXHIBITS + 1, content
+	if part > content_parts then
+		first, stop = content + (part - content_parts - 1) * layout.MAX_EXHIBITS + 1, #all
+	end
+	local last = math.min(stop, first + layout.MAX_EXHIBITS - 1)
 	local out = {}
 	for i = first, last do
 		out[#out + 1] = all[i]
 	end
-	if last < #all then
-		out[#out + 1] = {icon = "more", name = ("%d more"):format(#all - last), url = page.url, part = part + 1}
+	if last < stop then
+		out[#out + 1] = {icon = "more", name = ("%d more"):format(stop - last), url = page.url, part = part + 1}
+	elseif last < #all then
+		local links = 0
+		for i = last + 1, #all do
+			links = links + (all[i].url and 1 or 0)
+		end
+		out[#out + 1] = {icon = "more", name = ("Menus of this site (%d)"):format(links), url = page.url, part = part + 1}
 	end
 	local number = 0
 	for _, e in ipairs(out) do

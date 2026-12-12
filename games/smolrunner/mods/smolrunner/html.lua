@@ -334,8 +334,18 @@ local function read_attributes(source, pos)
 end
 
 local function is_hidden(attrs)
+	-- The last one is the "[edit]" next to every heading of a wiki.
 	return attrs.hidden ~= nil or (attrs.style or ""):lower():gsub("%s", ""):find("display:none", 1, true) ~= nil
+		or (attrs.class or ""):find("mw-editsection", 1, true) ~= nil
 end
+
+-- Parts of a page, by tag or role. Sites with big menus usually mark them.
+-- Small sites often keep something worth seeing in a side column, so that is
+-- content. The boxes around the menus of a wiki are called portlets.
+local PARTS = {main = "main", nav = "menu", footer = "menu", aside = "side",
+	navigation = "menu", contentinfo = "menu", complementary = "side"}
+local MANY_LINKS = 15    -- smaller menus stay where they are
+local SOME_TEXT = 200    -- bytes; with less, the marks are probably wrong
 
 -- Collects text and turns it into lines.
 local function new_writer()
@@ -685,9 +695,53 @@ function html.parse(source, address, final)
 		end
 	end
 
+	-- Which part of the page each line is in: {first line, "main", "menu" or nil}
+	local parts = {}
+	local open_parts = {}  -- {name of the tag, part, depth}
+	local has_main = false
+
+	local function enter_part(name, attrs)
+		for _, part in ipairs(open_parts) do
+			if part[1] == name then
+				part[3] = part[3] + 1
+			end
+		end
+		local kind = (attrs.class or ""):find("mw-portlet", 1, true) and "menu"
+			or PARTS[(attrs.role or ""):lower()] or PARTS[name]
+		local around = open_parts[#open_parts]
+		if kind == "side" and around and around[2] == "menu" then
+			kind = nil
+		end
+		if kind and #open_parts < 20 then
+			has_main = has_main or kind == "main"
+			writer.finish()
+			open_parts[#open_parts + 1] = {name, kind, 1}
+			parts[#parts + 1] = {#writer.lines + 1, kind}
+		end
+	end
+
+	local function leave_part(name)
+		for i = #open_parts, 1, -1 do
+			local part = open_parts[i]
+			if part[1] == name then
+				part[3] = part[3] - 1
+				if part[3] == 0 then
+					writer.finish()
+					for j = #open_parts, i, -1 do
+						open_parts[j] = nil
+					end
+					parts[#parts + 1] = {#writer.lines + 1, open_parts[i - 1] and open_parts[i - 1][2]}
+				end
+			end
+		end
+	end
+
 	local function open_tag(name, attrs)
 		if BLOCK[name] then
 			writer.finish()
+		end
+		if not VOID[name] then
+			enter_part(name, attrs)
 		end
 		if STYLE[name] then
 			writer.style[STYLE[name]] = writer.style[STYLE[name]] + 1
@@ -746,6 +800,7 @@ function html.parse(source, address, final)
 		if BLOCK[name] then
 			writer.finish()
 		end
+		leave_part(name)
 		if name == "a" then
 			end_link()
 		elseif name == "form" then
@@ -850,13 +905,47 @@ function html.parse(source, address, final)
 	end_link()
 	writer.finish()
 	end_form()
-	for _, line in ipairs(writer.lines) do
+
+	-- Big menus go behind the content, where page.menu_line points at them.
+	local content, menu, links, size = {}, {}, 0, 0
+	local next_part, kind = 1, nil
+	for i, line in ipairs(writer.lines) do
+		while parts[next_part] and parts[next_part][1] <= i do
+			kind = parts[next_part][2]
+			next_part = next_part + 1
+		end
+		if line.t then  -- not the place of a form that turned out too complicated
+			if kind == "menu" or has_main and not kind then
+				menu[#menu + 1] = line
+				links = links + (line.t == "link" and 1 or 0)
+				for _, span in ipairs(line.spans or {}) do
+					links = links + (span.url and 1 or 0)
+				end
+			else
+				content[#content + 1] = line
+				size = size + #line.s
+			end
+		end
+	end
+	local lines = writer.lines
+	if links >= MANY_LINKS and size >= SOME_TEXT then
+		page.menu_line = #content + 1
+		content[#content + 1] = {t = "h2", s = "Menus of this site"}
+		for _, line in ipairs(menu) do
+			content[#content + 1] = line
+		end
+		lines = content
+	end
+	for _, line in ipairs(lines) do
 		if #page.lines == MAX_LINES then
 			page.lines[#page.lines + 1] = {t = "text", s = TOO_LONG}
 			break
-		elseif line.t then  -- not the place of a form that turned out too complicated
+		elseif line.t then
 			page.lines[#page.lines + 1] = line
 		end
+	end
+	if page.menu_line and page.menu_line > #page.lines then
+		page.menu_line = nil
 	end
 	return page
 end
