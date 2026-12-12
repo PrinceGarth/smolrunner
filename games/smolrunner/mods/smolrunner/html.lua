@@ -1,0 +1,499 @@
+-- Turns HTML into the lines that pages consist of. Simple, old-fashioned pages
+-- are the goal: no CSS, no scripts. Pure functions without engine calls, so
+-- that this file also runs in Luanti's async environment and in plain LuaJIT.
+--
+-- The source is read once from start to end. Open elements are only counted,
+-- so neither broken nor deeply nested pages can make this slow or fail.
+local html = {}
+
+local MAX_LINES = 20000
+local TOO_LONG = "[Page cut off here: too long]"
+
+-- Characters ---------------------------------------------------------------
+
+local UNKNOWN = "\239\191\189"
+
+-- What Windows-1252 has where Unicode has control characters.
+local CP1252 = {
+	[128] = 0x20AC, [130] = 0x201A, [131] = 0x0192, [132] = 0x201E, [133] = 0x2026, [134] = 0x2020,
+	[135] = 0x2021, [136] = 0x02C6, [137] = 0x2030, [138] = 0x0160, [139] = 0x2039, [140] = 0x0152,
+	[142] = 0x017D, [145] = 0x2018, [146] = 0x2019, [147] = 0x201C, [148] = 0x201D, [149] = 0x2022,
+	[150] = 0x2013, [151] = 0x2014, [152] = 0x02DC, [153] = 0x2122, [154] = 0x0161, [155] = 0x203A,
+	[156] = 0x0153, [158] = 0x017E, [159] = 0x0178,
+}
+
+local function char(code)
+	code = CP1252[code] or code
+	if code < 1 or code > 0x10FFFF or code >= 0xD800 and code <= 0xDFFF or code >= 128 and code < 160 then
+		return UNKNOWN
+	elseif code < 0x80 then
+		return string.char(code)
+	end
+	local out = ""
+	local first = code < 0x800 and 0xC0 or code < 0x10000 and 0xE0 or 0xF0
+	local rest = code < 0x800 and 1 or code < 0x10000 and 2 or 3
+	for _ = 1, rest do
+		out = string.char(0x80 + code % 64) .. out
+		code = math.floor(code / 64)
+	end
+	return string.char(first + code) .. out
+end
+
+local FROM_CP1252 = {}
+for byte = 128, 255 do
+	FROM_CP1252[string.char(byte)] = char(byte)
+end
+
+-- The length of the UTF-8 character at this position, or nil if it is broken.
+local function utf8_length(s, i)
+	local a, b, c, d = s:byte(i, i + 3)
+	local function more(byte)
+		return byte and byte >= 128 and byte < 192
+	end
+	if a >= 0xC2 and a < 0xE0 then
+		return more(b) and 2
+	elseif a >= 0xE0 and a < 0xF0 then
+		local ok = more(b) and more(c) and not (a == 0xE0 and b < 0xA0) and not (a == 0xED and b >= 0xA0)
+		return ok and 3
+	elseif a >= 0xF0 and a < 0xF5 then
+		local ok = more(b) and more(c) and more(d) and not (a == 0xF0 and b < 0x90) and not (a == 0xF4 and b >= 0x90)
+		return ok and 4
+	end
+end
+
+-- Returns s with broken characters replaced, and whether there were any.
+local function repair_utf8(s)
+	local out, start, broken = {}, 1, false
+	local i = s:find("[\128-\255]")
+	while i do
+		local length = utf8_length(s, i)
+		if not length then
+			broken = true
+			out[#out + 1] = s:sub(start, i - 1)
+			out[#out + 1] = UNKNOWN
+			start = i + 1
+		end
+		i = s:find("[\128-\255]", i + (length or 1))
+	end
+	out[#out + 1] = s:sub(start)
+	return table.concat(out), broken
+end
+
+local UTF8 = {["utf-8"] = true, utf8 = true}
+local LATIN = {["iso-8859-1"] = true, ["iso8859-1"] = true, latin1 = true, ["windows-1252"] = true, cp1252 = true}
+
+-- Makes UTF-8 of whatever a server sent. The result is always valid.
+function html.decode(bytes)
+	if bytes:sub(1, 3) == "\239\187\191" then
+		return (repair_utf8(bytes:sub(4)))
+	end
+	local charset = bytes:sub(1, 4096):lower():match("<meta[^>]-charset%s*=%s*[\"']?%s*([%w_:.-]+)")
+	if not LATIN[charset] then
+		local text, broken = repair_utf8(bytes)
+		if UTF8[charset] or not broken then
+			return text
+		end
+	end
+	return (bytes:gsub("[\128-\255]", FROM_CP1252))
+end
+
+-- The named characters of HTML 4.
+local ENTITIES = {quot = 34, amp = 38, lt = 60, gt = 62, apos = 39}
+do
+	local code = 160
+	for name in ([[nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn
+		sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc
+		Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute
+		Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml
+		aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde
+		ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml]]):gmatch("%w+") do
+		ENTITIES[name] = code
+		code = code + 1
+	end
+	for name, value in ([[OElig 338 oelig 339 Scaron 352 scaron 353 Yuml 376 fnof 402 circ 710 tilde 732 Alpha 913
+		Beta 914 Gamma 915 Delta 916 Epsilon 917 Zeta 918 Eta 919 Theta 920 Iota 921 Kappa 922 Lambda 923 Mu 924
+		Nu 925 Xi 926 Omicron 927 Pi 928 Rho 929 Sigma 931 Tau 932 Upsilon 933 Phi 934 Chi 935 Psi 936 Omega 937
+		alpha 945 beta 946 gamma 947 delta 948 epsilon 949 zeta 950 eta 951 theta 952 iota 953 kappa 954 lambda 955
+		mu 956 nu 957 xi 958 omicron 959 pi 960 rho 961 sigmaf 962 sigma 963 tau 964 upsilon 965 phi 966 chi 967
+		psi 968 omega 969 thetasym 977 upsih 978 piv 982 ensp 8194 emsp 8195 thinsp 8201 zwnj 8204 zwj 8205
+		lrm 8206 rlm 8207 ndash 8211 mdash 8212 lsquo 8216 rsquo 8217 sbquo 8218 ldquo 8220 rdquo 8221 bdquo 8222
+		dagger 8224 Dagger 8225 bull 8226 hellip 8230 permil 8240 prime 8242 Prime 8243 lsaquo 8249 rsaquo 8250
+		oline 8254 frasl 8260 euro 8364 image 8465 weierp 8472 real 8476 trade 8482 alefsym 8501 larr 8592
+		uarr 8593 rarr 8594 darr 8595 harr 8596 crarr 8629 lArr 8656 uArr 8657 rArr 8658 dArr 8659 hArr 8660
+		forall 8704 part 8706 exist 8707 empty 8709 nabla 8711 isin 8712 notin 8713 ni 8715 prod 8719 sum 8721
+		minus 8722 lowast 8727 radic 8730 prop 8733 infin 8734 ang 8736 and 8743 or 8744 cap 8745 cup 8746
+		int 8747 there4 8756 sim 8764 cong 8773 asymp 8776 ne 8800 equiv 8801 le 8804 ge 8805 sub 8834 sup 8835
+		nsub 8836 sube 8838 supe 8839 oplus 8853 otimes 8855 perp 8869 sdot 8901 lceil 8968 rceil 8969
+		lfloor 8970 rfloor 8971 lang 9001 rang 9002 loz 9674 spades 9824 clubs 9827 hearts 9829 diams 9830]])
+		:gmatch("(%w+) (%d+)") do
+		ENTITIES[name] = tonumber(value)
+	end
+end
+-- Old pages often leave out the semicolon after these.
+local SLOPPY = {amp = true, lt = true, gt = true, quot = true, nbsp = true, copy = true, reg = true}
+
+local function entities(s, strict)
+	return (s:gsub("&(#?%w+)(;?)", function(name, semicolon)
+		local code = ENTITIES[name]
+		if code then
+			return (semicolon == ";" or SLOPPY[name] and not strict) and char(code) or nil
+		end
+		code = tonumber(name:match("^#(%d+)$")) or tonumber(name:match("^#[xX](%x+)$") or "", 16)
+		return code and char(code)
+	end))
+end
+
+-- Text helpers -------------------------------------------------------------
+
+-- Drops control characters, and the kinds of space and hyphen that only a
+-- browser can make use of.
+local function clean(s)
+	return (s:gsub("[%z\1-\31\127]", ""):gsub("\194[\128-\159\173]", ""):gsub("\194\160", " "))
+end
+
+-- Not "%s+$", which gets slow on long runs of spaces.
+local function trim_end(s)
+	return s:match("^(.*%S)") or ""
+end
+
+local function trim(s)
+	return trim_end(s):match("^%s*(.*)$")
+end
+
+-- Text of a title or an attribute, on one line.
+local function tidy(s, strict)
+	return trim(clean(entities(s:gsub("%s+", " "), strict):gsub("%s", " ")))
+end
+
+local function length(s)
+	return select(2, s:gsub("[^\128-\191]", ""))
+end
+
+-- Replaces tabs. column is how much of the line there is already.
+local function expand_tabs(s, column)
+	if not s:find("\t", 1, true) then
+		return s, column + length(s)
+	end
+	local out = {}
+	for part, tab in s:gmatch("([^\t]*)(\t?)") do
+		column = column + length(part)
+		out[#out + 1] = part
+		if tab ~= "" then
+			local width = 8 - column % 8
+			out[#out + 1] = (" "):rep(width)
+			column = column + width
+		end
+	end
+	return table.concat(out), column
+end
+
+-- Plain text -> lines
+function html.plain(text)
+	local lines, filled = {}, 0
+	text = text:gsub("\r\n?", "\n"):gsub("\27%[[^@-~]*[@-~]?", ""):gsub("\27[%z\1-\127]?", "")
+	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+		if #lines == MAX_LINES then
+			lines[#lines + 1] = {t = "text", s = TOO_LONG}
+			return lines
+		end
+		line = trim_end(clean((expand_tabs(line, 0))))
+		lines[#lines + 1] = {t = "pre", s = line}
+		filled = line ~= "" and #lines or filled
+	end
+	for i = #lines, filled + 1, -1 do
+		lines[i] = nil
+	end
+	return lines
+end
+
+-- HTML ---------------------------------------------------------------------
+
+local function set(names)
+	local out = {}
+	for name in names:gmatch("%S+") do
+		out[name] = true
+	end
+	return out
+end
+
+-- Elements that stand on lines of their own.
+local BLOCK = set("p div li ul ol dl dt dd dir menu table caption thead tbody tfoot tr td th h1 h2 h3 h4 h5 h6 "
+	.. "pre xmp listing blockquote center form fieldset legend address hr section article header footer nav main "
+	.. "aside figure figcaption details summary body html frameset noframes")
+-- Elements without an end tag.
+local VOID = set("area base br col embed frame hr img input link meta param source track wbr")
+-- These end when the next one of their kind starts.
+local SELF_CLOSING = set("p li dt dd tr td th")
+-- Everything up to the end tag is left out.
+local DROPPED = set("script style textarea select template title svg object applet")
+-- Without their end tag, these swallow the rest of the page, as in browsers.
+local SWALLOWS = set("script style")
+local STYLE = {b = "b", strong = "b", i = "i", em = "i", cite = "i", dfn = "i", var = "i",
+	code = "mono", tt = "mono", kbd = "mono", samp = "mono"}
+
+-- Reads attributes from pos on. Returns them and the position after the tag,
+-- or only nil if the tag never ends.
+local function read_attributes(source, pos)
+	local attrs = {}
+	while true do
+		pos = source:find("[^%s/]", pos)
+		if not pos then
+			return nil
+		elseif source:byte(pos) == 62 then  -- ">"
+			return attrs, pos + 1
+		end
+		local _, stop = source:find("^=?[^%s=>/]*", pos)
+		local name, value = source:sub(pos, stop):lower(), ""
+		pos = stop + 1
+		local _, equals = source:find("^%s*=%s*", pos)
+		if equals then
+			pos = equals + 1
+			local quote = source:match("^[\"']", pos)
+			if quote then
+				stop = source:find(quote, pos + 1, true)
+				if not stop then
+					return nil
+				end
+				value, pos = source:sub(pos + 1, stop - 1), stop + 1
+			else
+				value = source:match("^[^%s>]*", pos)
+				pos = pos + #value
+			end
+		end
+		attrs[name] = attrs[name] or value
+	end
+end
+
+local function is_hidden(attrs)
+	return attrs.hidden ~= nil or (attrs.style or ""):lower():gsub("%s", ""):find("display:none", 1, true) ~= nil
+end
+
+-- Collects text and turns it into lines.
+local function new_writer()
+	local writer = {lines = {}, style = {b = 0, i = 0, mono = 0}, pre = 0, quote = 0}
+	local lines, style = writer.lines, writer.style
+	local spans, column, after_space, visible = {}, 0, true, false
+
+	local function kind()
+		return writer.pre > 0 and "pre" or writer.heading or writer.bullet and "list"
+			or writer.quote > 0 and "quote" or "text"
+	end
+
+	-- Ends the line. Empty ones only count if keep is set.
+	function writer.finish(keep)
+		local t = kind()
+		if visible then
+			local out, whole = {}, {}
+			for i, span in ipairs(spans) do
+				out[i] = {s = table.concat(span.parts), b = span.b, i = span.i, mono = span.mono}
+			end
+			if t ~= "pre" then
+				out[1].s = out[1].s:match("^%s*(.*)$")
+			end
+			for i = #out, 1, -1 do
+				out[i].s = trim_end(out[i].s)
+				if out[i].s ~= "" then
+					break
+				end
+				out[i] = nil
+			end
+			local plain = true
+			for i, span in ipairs(out) do
+				whole[i] = span.s
+				plain = plain and not (span.b or span.i or span.mono)
+			end
+			lines[#lines + 1] = {t = t, s = table.concat(whole), spans = not plain and out or nil}
+			writer.bullet = false
+		elseif keep then
+			lines[#lines + 1] = {t = t, s = ""}
+		end
+		spans, column, after_space, visible = {}, 0, true, false
+	end
+
+	local function add(text)
+		if text == "" then
+			return
+		end
+		local b, i, mono = style.b > 0 or nil, style.i > 0 or nil, style.mono > 0 or nil
+		local last = spans[#spans]
+		if not last or last.b ~= b or last.i ~= i or last.mono ~= mono then
+			last = {parts = {}, b = b, i = i, mono = mono}
+			spans[#spans + 1] = last
+		end
+		last.parts[#last.parts + 1] = text
+		visible = visible or text:find("%S") ~= nil
+	end
+
+	local function add_preformatted(text)
+		text = entities(text):gsub("\r\n?", "\n")
+		if writer.pre_started then
+			text = text:gsub("^\n", "")
+			writer.pre_started = false
+		end
+		local first = true
+		for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+			if not first then
+				writer.finish(true)
+				if #lines >= MAX_LINES then
+					return
+				end
+			end
+			first = false
+			line, column = expand_tabs(line, column)
+			add(clean(line))
+		end
+	end
+
+	function writer.text(text)
+		if writer.pre > 0 then
+			return add_preformatted(text)
+		end
+		text = text:gsub("%s+", " ")
+		if after_space then
+			text = text:gsub("^ ", "")
+		end
+		if text ~= "" then
+			after_space = text:sub(-1) == " "
+			add(clean((entities(text):gsub("%s", " "))))
+		end
+	end
+
+	return writer
+end
+
+-- HTML -> {title, lines}. source must be UTF-8.
+function html.parse(source, address, final)
+	local lower = source:lower()
+	local writer = new_writer()
+	local page = {lines = writer.lines}
+	local pos = 1
+	local hidden, depth          -- the hidden element we are in
+	local never_closed = {}      -- names whose end tag does not come any more
+
+	local function open_tag(name, attrs)
+		if BLOCK[name] then
+			writer.finish()
+		end
+		if STYLE[name] then
+			writer.style[STYLE[name]] = writer.style[STYLE[name]] + 1
+		elseif name == "br" then
+			writer.finish(writer.pre > 0)
+		elseif name:find("^h[1-6]$") then
+			writer.heading = "h" .. math.min(3, tonumber(name:sub(2)))
+		elseif name == "li" then
+			writer.bullet = true
+		elseif name == "blockquote" then
+			writer.quote = writer.quote + 1
+		elseif name == "pre" or name == "xmp" or name == "listing" then
+			writer.pre, writer.pre_started = writer.pre + 1, true
+		end
+	end
+
+	local function close_tag(name)
+		if BLOCK[name] then
+			writer.finish()
+		end
+		if STYLE[name] then
+			writer.style[STYLE[name]] = math.max(0, writer.style[STYLE[name]] - 1)
+		elseif name:find("^h[1-6]$") then
+			writer.heading = nil
+		elseif name == "li" or name == "ul" or name == "ol" then
+			writer.bullet = false
+		elseif name == "blockquote" then
+			writer.quote = math.max(0, writer.quote - 1)
+		elseif name == "pre" or name == "xmp" or name == "listing" then
+			writer.pre = math.max(0, writer.pre - 1)
+		end
+	end
+
+	-- Skips an element whose content is not text. Returns false if the rest
+	-- of the page belongs to it.
+	local function drop(name)
+		local stop = not never_closed[name] and lower:find("</" .. name, pos, true)
+		if not stop then
+			never_closed[name] = true
+			return not SWALLOWS[name]
+		end
+		if name == "title" and not page.title then
+			local title = tidy(source:sub(pos, stop - 1))
+			page.title = title ~= "" and title or nil
+		end
+		pos = (source:find(">", stop, true) or #source) + 1
+		return true
+	end
+
+	while #writer.lines < MAX_LINES do
+		local tag = source:find("<", pos, true)
+		if not hidden and tag ~= pos then
+			writer.text(source:sub(pos, (tag or 0) - 1))
+		end
+		if not tag then
+			break
+		end
+		local closing, name = lower:match("^<(/?)(%a[%w:-]*)", tag)
+		if name then
+			local attrs
+			attrs, pos = read_attributes(source, tag + 1 + #closing + #name)
+			if not attrs then
+				break
+			end
+			local was_hidden = hidden
+			if hidden and name == hidden then
+				if closing ~= "" then
+					depth = depth - 1
+				elseif SELF_CLOSING[name] then
+					depth = 0
+				else
+					depth = depth + 1
+				end
+				hidden = depth > 0 and hidden or nil
+				if closing == "" and not hidden and is_hidden(attrs) then
+					hidden, depth = name, 1
+				end
+			elseif not hidden and closing == "" and not VOID[name] and name ~= "body" and name ~= "html"
+					and is_hidden(attrs) then
+				if BLOCK[name] then
+					writer.finish()
+				end
+				hidden, depth = name, 1
+			end
+			if closing == "" and DROPPED[name] then
+				hidden = name ~= hidden and hidden or nil
+				if not drop(name) then
+					break
+				end
+			elseif not hidden and not (was_hidden and closing ~= "") then
+				(closing == "" and open_tag or close_tag)(name, attrs)
+			end
+		elseif lower:find("^<[!?/]", tag) then
+			local stop
+			if lower:sub(tag, tag + 3) == "<!--" then
+				stop = source:find("-->", tag + 2, true)
+				pos = stop and stop + 3
+			else
+				stop = source:find(">", tag, true)
+				pos = stop and stop + 1
+			end
+			if not stop then
+				break
+			end
+		else
+			if not hidden then
+				writer.text("<")
+			end
+			pos = tag + 1
+		end
+	end
+	writer.finish()
+	if #writer.lines >= MAX_LINES then
+		for i = #writer.lines, MAX_LINES + 1, -1 do
+			writer.lines[i] = nil
+		end
+		writer.lines[MAX_LINES + 1] = {t = "text", s = TOO_LONG}
+	end
+	return page
+end
+
+smolrunner = rawget(_G, "smolrunner") or {}
+smolrunner.html = html
+return html
