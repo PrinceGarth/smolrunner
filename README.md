@@ -34,7 +34,7 @@ if the game runs slowly, turn bloom off in Luanti's graphics settings.
 | Walk over a bridge | Behind you: back to the page you came from. Straight ahead: forward again |
 | Walk into a terrace | Step up onto it, no jumping needed |
 | `K` | Fly |
-| `I` | The same controls anywhere, plus your history (kept between sessions; "Clear" forgets it), and a switch to show pictures without a click (off at first) |
+| `I` | The same controls anywhere, plus your history (kept between sessions in singleplayer only, never on a server; "Clear" forgets it), and a switch to show pictures without a click (off at first) |
 | `/go <address>` | Open an address; `gopher://` may be left out |
 | `/open <number>` | Open the thing with this number |
 

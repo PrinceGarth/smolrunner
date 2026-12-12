@@ -254,10 +254,14 @@ local function connect(player, state)
 	end
 end
 
--- The history outlives the world, but the islands do not.
+-- In singleplayer the history is kept for the next time; the islands are not.
+-- On a server it would tell the host which pages everybody visited.
 local HISTORY = "smolrunner:history"
 
 local function save_history(player, state)
+	if not core.is_singleplayer() then
+		return
+	end
 	local out = {}
 	for i, entry in ipairs(state.history) do
 		out[i] = {url = entry.url, title = entry.title, part = entry.part, search = entry.search}
@@ -266,6 +270,10 @@ local function save_history(player, state)
 end
 
 local function load_history(player)
+	if not core.is_singleplayer() then
+		player:get_meta():set_string(HISTORY, "")  -- an earlier version saved it
+		return {}
+	end
 	local out = {}
 	for _, entry in ipairs(core.deserialize(player:get_meta():get_string(HISTORY), true) or {}) do
 		if type(entry.url) == "string" and type(entry.title) == "string" and type(entry.part) == "number" then

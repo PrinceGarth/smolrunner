@@ -221,13 +221,33 @@ class WebPages(Game):
 class History(Game):
     options = {"helper": False}
 
+    def rejoin(self):
+        self.player.leave()
+        self.player.dir.rename(self.player.dir.with_name(f"before{time.monotonic_ns()}"))
+        type(self).player = Client(self.rig, "alice")
+
+    def test_not_kept_on_servers(self):
+        """The host could read there which pages everybody visited."""
+        saved = "p:get_meta():get_string('smolrunner:history')"
+        self.rejoin()  # the other test may have saved something
+        self.open(self.base + "/two.html")
+        self.expect_address(self.base + "/two.html")
+        self.assertEqual(self.player.get(saved), "")
+        # What an earlier version saved is erased.
+        self.player.run("p:get_meta():set_string('smolrunner:history', "
+                        "core.serialize({{url = 'http://old/', title = 'Old', part = 1}}))")
+        self.rejoin()
+        self.assertEqual(self.player.get(saved), "")
+        self.assertEqual(self.player.get("#s.history"), "1")
+
     def test_history_stays(self):
+        self.rig.lua("smoltest_real = core.is_singleplayer; core.is_singleplayer = function() return true end")
+        self.addCleanup(self.rig.lua, "core.is_singleplayer = smoltest_real")
+        self.rejoin()
         for path in ("/", "/two.html"):
             self.open(self.base + path)
             self.expect_address(self.base + path)
-        self.player.leave()
-        self.player.dir.rename(self.player.dir.with_name("before"))
-        type(self).player = Client(self.rig, "alice")
+        self.rejoin()
         urls = "(function() local out = {} for i, e in ipairs(s.history) do out[i] = e.url end return table.concat(out, ' ') end)()"
         home = "about:home"
         self.assertEqual(self.player.get(urls), f"{home} {self.base}/ {self.base}/two.html {home}")
