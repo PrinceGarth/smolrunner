@@ -1,4 +1,5 @@
 """Web pages in a real client, with and without the helper. Takes about two minutes."""
+import json
 import sys
 import time
 import unittest
@@ -511,6 +512,32 @@ class SavedWorld(unittest.TestCase):
         self.assertEqual(rig.lua(count % 1), "0")
         self.assertGreater(int(rig.lua(count % 0)), 100, "the start page")
         self.assertNotIn("ERROR", (rig.dir / "server.log").read_text())
+
+    def test_restart_of_a_busy_server(self):
+        """Clearing many old islands must not stop the game."""
+        rig = Rig()
+        self.addCleanup(rig.stop)
+        rig.start_server(helper=False, backend="sqlite3")
+        Client(rig, "alice").leave()
+        rig.lua("""for column = 0, 80 do
+                local p = vector.new(column * 200, 0, 900)
+                core.load_area(p) core.set_node(p, {name = "smolrunner:floor"})
+            end return 1""")
+        rig.stop_server()
+        storage = rig.world / "mod_storage/smolrunner"
+        values = json.loads(storage.read_text())
+        values.update({f"rows:{column}": "10" for column in range(81)})
+        storage.write_text(json.dumps(values))
+        rig.run_again()
+        left = """local n = 0 for column = %s do
+                local p = vector.new(column * 200, 0, 900)
+                core.load_area(p) if core.get_node(p).name == "smolrunner:floor" then n = n + 1 end
+            end return n"""
+        self.assertEqual(rig.lua(left % "0, 80"), "81")
+        Client(rig, "bob")
+        self.assertEqual(rig.lua(left % "0, 0"), "0", "the column in use is cleared first")
+        self.assertLess(float(rig.lua("return core.get_server_max_lag()")), 2)
+        rig.wait_for(lambda: rig.lua(left % "0, 80") == "0", 120, "the rest to be cleared")
 
 
 class WithoutNetwork(Game):

@@ -202,8 +202,14 @@ class Rig:
         assert self.lua("return 'ready'") == "ready"
 
     def restart_server(self):
+        self.stop_server()
+        self.run_again()
+
+    def stop_server(self):
         os.killpg(self.server.pid, signal.SIGTERM)
         self.server.wait(20)
+
+    def run_again(self):
         self.server = self.run_server()
         assert self.lua("return 'ready'") == "ready"
 
