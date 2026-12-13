@@ -789,10 +789,51 @@ function scene.rebuild(place, page, part, callback)
 	end)
 end
 
+-- Luanti saves the map, but this game starts with new islands every time. So
+-- the mod storage knows how many rows of each column have been built on, and
+-- they are cleared before the first island of the next time.
+local storage = core.get_mod_storage()
+local built_rows = {}
+local is_clean = false
+
+local function clear_column(column, rows)
+	local x = column * COLUMN
+	core.delete_area(vector.new(x - BRIDGE_END, -16, -BRIDGE_END), vector.new(x + BRIDGE_END, 47, rows * scene.ROW))
+end
+
+local function clear_old_islands()
+	is_clean = true
+	if storage:get_int("counts_rows") == 0 then
+		-- A new world, or one from before the rows were counted.
+		for column = 0, (core.get_gametime() or 0) > 60 and 2 or -1 do
+			clear_column(column, 100)
+		end
+		storage:set_int("counts_rows", 1)
+	end
+	for _, key in ipairs(storage:get_keys()) do
+		local column = tonumber(key:match("^rows:(%d+)$"))
+		if column then
+			clear_column(column, storage:get_int(key))
+			storage:set_string(key, "")
+		end
+	end
+end
+
+local function count_row(column, row)
+	if row >= (built_rows[column] or 0) then
+		built_rows[column] = row + 1
+		storage:set_int("rows:" .. column, row + 1)
+	end
+end
+
 -- opts: key, page, part, name (of the player), from (the place they come
 -- from), wanted (the plot this history entry had before)
 function scene.create(opts, callback)
+	if not is_clean then
+		clear_old_islands()
+	end
 	local column, row = choose_cell(opts.from, opts.wanted, opts.name)
+	count_row(column, row)
 	local plot = plot_at(column, row)
 	local used = plot ~= nil
 	if used then

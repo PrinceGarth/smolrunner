@@ -483,6 +483,36 @@ class WithHelper(WebPages):
         self.expect_address(self.base + "/two.html")
 
 
+class SavedWorld(unittest.TestCase):
+    def test_restart(self):
+        """Luanti saves the map, but the islands of the last time are gone."""
+        rig = Rig()
+        self.addCleanup(rig.stop)
+        rig.start_server(helper=False, backend="sqlite3")
+        links = b"".join(b"<a href=/%d>%d</a> " % (i, i) for i in range(60))
+        web = serve_http({f"/p{i}": (200, {}, links) for i in range(5)})
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        alice = Client(rig, "alice")
+        for i in range(5):
+            url = f"http://127.0.0.1:{web.server_address[1]}/p{i}"
+            alice.run(f'N.open(p, "{url}")')
+            rig.wait_for(lambda: alice.get("place.page.url") == url, 20, url)
+        count = """local n = 0
+            for row = %d, 5 do
+                local a, b = vector.new(-50, -1, row * 100 - 50), vector.new(50, 20, row * 100 + 49)
+                core.load_area(a, b)
+                n = n + #core.find_nodes_in_area(a, b, {"smolrunner:floor", "smolrunner:wall", "smolrunner:trim", "smolrunner:pedestal"})
+            end return n"""
+        self.assertGreater(int(rig.lua(count % 1)), 1000)
+        alice.leave()
+        rig.restart_server()
+        Client(rig, "bob")
+        self.assertEqual(rig.lua(count % 1), "0")
+        self.assertGreater(int(rig.lua(count % 0)), 100, "the start page")
+        self.assertNotIn("ERROR", (rig.dir / "server.log").read_text())
+
+
 class WithoutNetwork(Game):
     options = {"helper": False, "http": False}
 

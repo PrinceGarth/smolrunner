@@ -169,8 +169,10 @@ class Rig:
         self.processes.append(process)
         return process
 
-    def start_server(self, helper=True, http=True):
-        """Start through the launcher, or as a plain Luanti game without the helper."""
+    def start_server(self, helper=True, http=True, backend="dummy"):
+        """Start through the launcher, or as a plain Luanti game without the helper.
+
+        backend: where the map is kept; Luanti's own menu makes worlds with sqlite3."""
         self.world = self.dir / "data/world"
         mod = self.world / "worldmods/smoltest"
         mod.mkdir(parents=True)
@@ -187,14 +189,22 @@ class Rig:
                             "--allow-private", "--no-helper-sandbox", "--engine", str(self.engine),
                             "--data", str(self.dir / "data")], {}
         else:
-            (self.world / "world.mt").write_text("gameid = smolrunner\nworld_name = world\nbackend = dummy\n")
+            (self.world / "world.mt").write_text("gameid = smolrunner\nworld_name = world\n"
+                                                 f"backend = {backend}\n")
             conf = self.dir / "data/luanti.conf"
             conf.write_text("smolrunner_web_without_helper = true\n"
                             + ("secure.http_mods = smolrunner\n" if http else ""))
             command = [str(self.engine), "--server", "--port", str(self.port), "--config", str(conf),
                        "--world", str(self.world), "--gameid", "smolrunner"]
             env = {"LUANTI_GAME_PATH": str(self.games), "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}
-        self.server = self.start(command, "server.log", env={**os.environ, **env})
+        self.run_server = lambda: self.start(command, "server.log", env={**os.environ, **env})
+        self.server = self.run_server()
+        assert self.lua("return 'ready'") == "ready"
+
+    def restart_server(self):
+        os.killpg(self.server.pid, signal.SIGTERM)
+        self.server.wait(20)
+        self.server = self.run_server()
         assert self.lua("return 'ready'") == "ready"
 
     def lua(self, code, timeout=30):
