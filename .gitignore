@@ -2,3 +2,10 @@ __pycache__/
 dist/
 # Saved copies of client tests by other people
 /torture/
+
+# Local tool and editor settings
+/.claude/
+/.superpowers/
+/.idea/
+/.vscode/
+/.mcp.json
