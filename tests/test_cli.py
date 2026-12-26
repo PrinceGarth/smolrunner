@@ -98,6 +98,37 @@ class Command(unittest.TestCase):
         self.assertIn("already in use", str(result.stderr))
 
 
+class Message(unittest.TestCase):
+    def test_token_only_in_a_terminal(self):
+        shown = cli.ready_message(7071, "SECRET-TOKEN", True)
+        self.assertIn("SECRET-TOKEN", shown)
+        self.assertNotIn("--show-token", shown)
+        hidden = cli.ready_message(7071, "SECRET-TOKEN", False)
+        self.assertNotIn("SECRET-TOKEN", hidden)
+        self.assertIn("smolrunner-helper --show-token", hidden)
+
+    def test_other_port_is_mentioned(self):
+        self.assertNotIn("smolrunner_helper_url", cli.ready_message(7071, "t", False))
+        self.assertIn("http://127.0.0.1:9000", cli.ready_message(9000, "t", False))
+
+    def test_a_pipe_gets_no_token(self):
+        """Run as a service, the output goes to the log."""
+        port = free_port()
+        data = tempfile.mkdtemp()
+        token = subprocess.run([sys.executable, "-I", "-c", RUN, "--data", data, "--show-token"],
+                               capture_output=True, text=True).stdout.strip()
+        process = subprocess.Popen([sys.executable, "-I", "-c", RUN, "--data", data, "--no-sandbox", "--port", str(port)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        lines = [process.stdout.readline() for _ in range(8)]
+        self.assertIn("Ready!", lines[0])
+        self.assertNotIn(token, "".join(lines))
+        process.send_signal(signal.SIGINT)
+        process.wait(10)
+        process.stdout.close()
+
+
 class Sandbox(unittest.TestCase):
     """Only the command line; test_sandbox.py runs it for real."""
 

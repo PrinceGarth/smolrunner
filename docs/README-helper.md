@@ -33,7 +33,8 @@ Install smolrunner from ContentDB, then, once:
 
 1. In Luanti's settings, turn on "Show advanced settings", search for "http" and add `smolrunner`
    to "HTTP mods" (`secure.http_mods`).
-2. Run `smolrunner-helper --show-token`, and copy the result.
+2. Copy the token. The helper shows it when it starts in a terminal; otherwise (for example as a
+   service) run `smolrunner-helper --show-token`.
 3. In the settings, search for "smolrunner" and paste it into "Helper token".
 4. Start the game again and open a singleplayer world.
 

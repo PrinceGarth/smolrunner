@@ -33,6 +33,24 @@ def load_token(path, renew=False):
     return token
 
 
+def ready_message(port, token, show_token):
+    """What to print once the helper runs. The token only goes to a terminal: a service would
+    write it into the log, where it stays."""
+    lines = [f"Ready! The helper listens on 127.0.0.1:{port}.",
+             "Install smolrunner and open a singleplayer world to start browsing.",
+             "",
+             "The first time, the game has to be told a few things "
+             "(details: https://github.com/PrinceGarth/smolrunner/blob/main/docs/README-helper.md):",
+             "  - add smolrunner to \"HTTP mods\" (secure.http_mods) in Luanti's settings"]
+    if show_token:
+        lines += ["  - set \"Helper token\" (smolrunner_token) to:", f"        {token}"]
+    else:
+        lines += ["  - set \"Helper token\" (smolrunner_token) to the output of: smolrunner-helper --show-token"]
+    if port != DEFAULT_PORT:
+        lines.append(f"  - set smolrunner_helper_url to http://127.0.0.1:{port}")
+    return "\n".join(lines + ["Press Ctrl+C to stop."])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="smolrunner-helper", description=__doc__.strip().split("\n\n")[0])
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="default: %(default)s")
@@ -54,15 +72,7 @@ def main(argv=None):
     state.mkdir(exist_ok=True)
 
     process, port = start_helper(state, token, args.block_private, not args.no_sandbox, args.port)
-    print(f"Ready! The helper listens on 127.0.0.1:{port}.")
-    print("Install smolrunner and open a singleplayer world to start browsing.")
-    print()
-    print("The first time, the game has to be told a few things (details: https://github.com/PrinceGarth/smolrunner/blob/main/docs/README-helper.md):")
-    print("  - add smolrunner to \"HTTP mods\" (secure.http_mods) in Luanti's settings")
-    print("  - set smolrunner_token to the output of: smolrunner-helper --show-token")
-    if port != DEFAULT_PORT:
-        print(f"  - set smolrunner_helper_url to http://127.0.0.1:{port}")
-    print("Press Ctrl+C to stop.", flush=True)
+    print(ready_message(port, token, sys.stdout.isatty()), flush=True)
     try:
         return process.wait()
     except KeyboardInterrupt:
