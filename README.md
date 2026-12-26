@@ -99,6 +99,19 @@ player asks for, also from its own network.
 
 The launcher always starts its own copy of the game, never an installed one.
 
+## Helper only, for the game from ContentDB
+
+If you installed smolrunner from ContentDB into your own Luanti, you need only the helper for Gopher,
+Gemini and Nex. It does not start Luanti, so it works with any way of installing it (distribution
+package, Flatpak, Snap, AppImage, your own build):
+
+    pipx install git+https://github.com/PrinceGarth/smolrunner     # or: uv tool install git+https://github.com/PrinceGarth/smolrunner
+    smolrunner-helper
+
+It prints `Ready!` and waits. Then give the game its token once; see
+[docs/README-helper.md](docs/README-helper.md), which also has a systemd service for starting it with
+your session.
+
 ## How it works
 
 Luanti mods can only make HTTP requests, so there are three parts:
@@ -127,6 +140,7 @@ Flatpak. `--no-helper-sandbox` turns the helper's sandbox off and prints a warni
     python3 tests/test_helper.py
     python3 tests/test_sandbox.py     # cannot run inside another sandbox
     python3 tests/test_launcher.py
+    python3 tests/test_cli.py
     python3 tests/test_release.py
     for t in url html web layout reader; do luajit tests/test_$t.lua; done
     python3 tests/ingame/test_two_players.py   # real server and clients; needs the Luanti Flatpak and gcc

@@ -5,3 +5,11 @@
 #    the server's memory. With the helper, neither is a problem.
 #    Not needed for playing alone.
 smolrunner_web_without_helper (Web pages on shared servers without the helper) bool false
+
+#    The secret that lets the game talk to the smolrunner helper, a separate program for
+#    Gopher, Gemini and Nex. Print it with: smolrunner-helper --show-token
+#    The smolrunner launcher sets this itself. Restart the game after changing it.
+smolrunner_token (Helper token) string
+
+#    Where the smolrunner helper listens. The default is what smolrunner-helper uses.
+smolrunner_helper_url (Helper address) string http://127.0.0.1:7071

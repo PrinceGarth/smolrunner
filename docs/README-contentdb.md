@@ -16,9 +16,14 @@ The game has to fetch pages, and Luanti only lets it do so if you agree:
 
 Leave mod security on. The game does not need it turned off.
 
-## What works without the helper
+## Gopher, Gemini and Nex: the helper
 
-This package opens web pages (`http://` and `https://`). Gopher, Gemini and Nex, and pictures inside the game, need a small separate program, the [smolrunner helper](https://github.com/PrinceGarth/smolrunner). It is not part of this package.
+This package opens web pages (`http://` and `https://`). Gopher, Gemini and Nex, and pictures inside the game, need a small separate program, the [smolrunner helper](https://github.com/PrinceGarth/smolrunner/blob/main/docs/README-helper.md). It is not part of this package. You need Python 3.10 or newer, then:
+
+1. Install it with `pipx install git+https://github.com/PrinceGarth/smolrunner` (or `uv tool install git+https://github.com/PrinceGarth/smolrunner`).
+2. Start it with `smolrunner-helper` and leave it running while you play.
+3. Run `smolrunner-helper --show-token`, and paste the result into the game's setting "Helper token" (search for "smolrunner" in Luanti's settings).
+4. Start the game again.
 
 ## Privacy
 

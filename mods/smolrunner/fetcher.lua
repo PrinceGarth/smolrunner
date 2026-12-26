@@ -8,14 +8,17 @@ local headers = {"X-Smolrunner-Token: " .. token}
 
 local fetcher = {
 	can_fetch = http ~= nil,
-	has_helper = token ~= "",  -- the launcher sets it
+	has_helper = token ~= "",  -- the launcher sets it; otherwise the player, from smolrunner-helper --show-token
 	NO_NETWORK = "This game may not use the network yet. In Luanti's settings, turn on \"Show advanced settings\", "
 		.. "search for \"http\" and add smolrunner to \"HTTP mods\". Then start the game again. "
 		.. "The setting is called secure.http_mods.",
 }
 
 local NEEDS_HELPER = "This address needs the smolrunner helper, a small program that is installed separately. "
-	.. "You can get it at https://github.com/PrinceGarth/smolrunner"
+	.. "Install it with: pipx install git+https://github.com/PrinceGarth/smolrunner  (or: uv tool install "
+	.. "git+https://github.com/PrinceGarth/smolrunner). Start it with: smolrunner-helper  "
+	.. "Then set smolrunner_token in Luanti's settings to the output of: smolrunner-helper --show-token  "
+	.. "and start the game again. More at https://github.com/PrinceGarth/smolrunner"
 
 local function error_page(url, message)
 	return {kind = "error", url = url, message = message}
@@ -33,8 +36,12 @@ local function ask_helper(path, url, callback)
 			callback(answer)
 		elseif res.timeout then
 			callback(error_page(url, "The network helper did not answer in time."))
+		elseif res.code == 403 then
+			callback(error_page(url, "The network helper did not accept smolrunner_token. Set it in Luanti's settings "
+				.. "to the output of: smolrunner-helper --show-token  and start the game again."))
 		else
-			callback(error_page(url, "The network helper is not running. Start the game with the smolrunner launcher."))
+			callback(error_page(url, "The network helper is not running. Start it with: smolrunner-helper  "
+				.. "(or start the game with the smolrunner launcher)."))
 		end
 	end)
 end

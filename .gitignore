@@ -9,3 +9,7 @@ dist/
 /.idea/
 /.vscode/
 /.mcp.json
+
+# Build output
+*.egg-info/
+/build/

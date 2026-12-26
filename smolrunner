@@ -14,6 +14,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "helper"))
+from smolhelper import sandbox  # noqa: E402
+
 FLATPAK_ID = "org.luanti.luanti"
 # Not just "smolrunner": Luanti would prefer an installed game of that name,
 # for example from ContentDB, to the one that belongs to this launcher.
@@ -47,58 +50,13 @@ def prepare_game(data):
 
 
 def sandbox_command(state):
-    """bubblewrap arguments that leave the helper almost nothing but the network.
-
-    It sees the system's programs and libraries, its own code (read-only) and
-    the state folder. It does not see the home folder, the rest of the data
-    folder, other processes, or the sockets of the desktop session.
-    """
-    command = ["bwrap", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns",
-               "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
-               "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8",
-               "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    for name in ("bin", "lib", "lib64"):
-        path = Path("/", name)
-        if path.is_symlink():
-            command += ["--symlink", os.readlink(path), str(path)]
-        elif path.exists():
-            command += ["--ro-bind", str(path), str(path)]
-    # Name lookup, TLS settings and certificates (openSUSE has them in /var), and library
-    # loading. Links are resolved because their targets (such as /run/systemd) do not
-    # exist in the sandbox.
-    for name in ("resolv.conf", "hosts", "nsswitch.conf", "gai.conf", "ssl", "pki/tls", "pki/ca-trust",
-                 "ca-certificates", "/var/lib/ca-certificates", "crypto-policies", "ld.so.cache", "ld.so.preload"):
-        path = Path("/etc", name)
-        if path.exists():
-            command += ["--ro-bind", str(path.resolve()), str(path)]
-    return command + ["--ro-bind", str(ROOT / "helper"), "/helper", "--bind", str(state), "/state",
-                      "--chdir", "/", "/usr/bin/python3", "-I", "-B", "/helper/main.py", "--state", "/state"]
+    """bubblewrap arguments for the helper; see smolhelper.sandbox."""
+    return sandbox.sandbox_command(state, ROOT / "helper/smolhelper")
 
 
 def start_helper(state, token, block_private, sandboxed):
     """Start the helper and return (process, port)."""
-    if not sandboxed:
-        print("WARNING: the network helper runs WITHOUT a sandbox.", file=sys.stderr)
-        command = [sys.executable, "-I", "-B", str(ROOT / "helper/main.py"), "--state", str(state)]
-    elif shutil.which("bwrap"):
-        command = sandbox_command(state)
-    else:
-        sys.exit("bubblewrap (bwrap) was not found. It is needed to run the network helper in a sandbox. "
-                 "Install the package bubblewrap, or accept the risk with --no-helper-sandbox.")
-    if block_private:
-        command.append("--block-private")
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    try:
-        process.stdin.write(token + "\n")
-        process.stdin.flush()
-    except BrokenPipeError:
-        pass  # it died early; the missing port below reports that
-    port = process.stdout.readline().strip()
-    if not port.isdigit():
-        process.kill()
-        sys.exit("The network helper could not be started"
-                 + (" in its sandbox" if sandboxed else "") + "; see the message above.")
-    return process, int(port)
+    return sandbox.start_helper(state, token, block_private, sandboxed, package=ROOT / "helper/smolhelper")
 
 
 def engine_command(data, override):

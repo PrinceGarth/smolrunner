@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smolrunner-helper"
+version = "0.1.0"
+description = "Network helper for the smolrunner game: Gopher, Gemini and Nex for Luanti"
+readme = "docs/README-helper.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "PrinceGarth"}]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/PrinceGarth/smolrunner"
+
+[project.scripts]
+smolrunner-helper = "smolhelper.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "helper"}
+packages = ["smolhelper"]
