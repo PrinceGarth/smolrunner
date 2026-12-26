@@ -28,7 +28,7 @@ class Release(unittest.TestCase):
             self.assertLessEqual({"game.conf", "LICENSE", "README.md", ".cdb.json", "screenshot.png",
                                   "settingtypes.txt", "mods/smolrunner/init.lua"}, names)
             self.assertEqual({n.split("/")[0] for n in names},
-                             {".cdb.json", "LICENSE", "LICENSE-Apache-2.0.txt", "README.md", "game.conf", "menu",
+                             {".cdb.json", "CREDITS.md", "LICENSE", "LICENSE-Apache-2.0.txt", "README.md", "game.conf", "menu",
                               "minetest.conf", "mods", "screenshot.png", "settingtypes.txt"}, "only the game")
             self.assertEqual(len(names), len(zipped.namelist()), "nothing twice")
             self.assertNotIn("./smolrunner", zipped.read("README.md").decode(), "the launcher is not in the package")

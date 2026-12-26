@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = [".cdb.json", "LICENSE", "LICENSE-Apache-2.0.txt", "game.conf", "menu", "minetest.conf", "mods",
+GAME = [".cdb.json", "CREDITS.md", "LICENSE", "LICENSE-Apache-2.0.txt", "game.conf", "menu", "minetest.conf", "mods",
         "screenshot.png", "settingtypes.txt"]
 # The main README is about the launcher and the helper, which are not in the package.
 README = "docs/README-contentdb.md"

@@ -31,3 +31,5 @@ Click a thing to open it, also from far away. The small things at the entrance g
 ## Licence
 
 MIT, see `LICENSE`. The letter pictures are drawn from Cousine Bold, Apache License 2.0.
+The code and the other textures were made with Claude (Anthropic) through Claude Code.
+See `CREDITS.md`.

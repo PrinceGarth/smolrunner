@@ -141,3 +141,4 @@ the last commit.
 
 MIT, see [LICENSE](LICENSE). Code and textures were made with Claude (Anthropic)
 through Claude Code. The letter pictures (`smolrunner_u*.png`) are drawn from Cousine Bold, Apache License 2.0.
+See [CREDITS.md](CREDITS.md).
