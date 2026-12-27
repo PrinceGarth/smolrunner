@@ -8,13 +8,27 @@ Every menu is a place, every link is a thing standing in it, and long menus rise
 around you like an amphitheatre. Your history is a trail of islands joined by
 bridges, so you can simply walk back.
 
+![The start page: links to small sites on a blue island, behind the controls for going forward, up and home](docs/screenshot-home.png)
+
+![Inside a menu of forty-four moths: labelled documents standing in rings that rise around the middle of an orange island](docs/screenshot-inside.png)
+
 ![A Wikipedia article as an island: the controls in front, texts and links standing in rings behind them](docs/screenshot.png)
 
 ![A trail of round, terraced islands joined by bridges, seen from above: orange for one site, blue for the start page](screenshot.png)
 
-The text in the first picture is from the Wikipedia article
+![A longer history seen from above: orange, purple and pink islands, one colour for each site, joined by bridges](docs/screenshot-trail.png)
+
+The text in the picture of a Wikipedia article is from
 [Hurricane Frances](https://en.wikipedia.org/wiki/Hurricane_Frances),
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+With the helper, a page's pictures can stand on the island as screens:
+
+![Two screens on a green island, showing drawings of hills at noon and a lighthouse at night](docs/screenshot-pictures.png)
+
+Long texts open in a window for reading:
+
+![A reading window with the headings, paragraphs, list and links of a page called The keeper's log](docs/screenshot-reading.png)
 
 ## Start
 
