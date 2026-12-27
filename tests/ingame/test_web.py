@@ -484,6 +484,25 @@ class WithHelper(WebPages):
         self.expect_address(self.base + "/two.html")
 
 
+class HelperNotRunning(Game):
+    """A token is set, but nothing listens where the helper should be."""
+    options = {"helper": False,
+               "settings": "smolrunner_token = x\nsmolrunner_helper_url = http://127.0.0.1:9\n"}
+
+    def test_web_pages_still_open(self):
+        web = serve_http({"/": (200, {}, b"<title>Still here</title><p><a href=/x>x</a>")})
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        url = f"http://127.0.0.1:{web.server_address[1]}/"
+        self.open(url)
+        self.expect_address(url)
+        self.assertEqual(self.player.get("place.page.title"), "Still here")
+
+    def test_gopher_still_needs_the_helper(self):
+        self.open("gopher://127.0.0.1:9/")
+        self.player.expect_window("not running")
+
+
 class SavedWorld(unittest.TestCase):
     def test_restart(self):
         """Luanti saves the map, but the islands of the last time are gone."""

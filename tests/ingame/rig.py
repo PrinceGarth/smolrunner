@@ -169,10 +169,11 @@ class Rig:
         self.processes.append(process)
         return process
 
-    def start_server(self, helper=True, http=True, backend="dummy"):
+    def start_server(self, helper=True, http=True, backend="dummy", settings=""):
         """Start through the launcher, or as a plain Luanti game without the helper.
 
-        backend: where the map is kept; Luanti's own menu makes worlds with sqlite3."""
+        backend: where the map is kept; Luanti's own menu makes worlds with sqlite3.
+        settings: further lines for the configuration of a server without the helper."""
         self.world = self.dir / "data/world"
         mod = self.world / "worldmods/smoltest"
         mod.mkdir(parents=True)
@@ -193,7 +194,8 @@ class Rig:
                                                  f"backend = {backend}\n")
             conf = self.dir / "data/luanti.conf"
             conf.write_text("smolrunner_web_without_helper = true\n"
-                            + ("secure.http_mods = smolrunner\n" if http else ""))
+                            + ("secure.http_mods = smolrunner\n" if http else "")
+                            + settings)
             command = [str(self.engine), "--server", "--port", str(self.port), "--config", str(conf),
                        "--world", str(self.world), "--gameid", "smolrunner"]
             env = {"LUANTI_GAME_PATH": str(self.games), "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}

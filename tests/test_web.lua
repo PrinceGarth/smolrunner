@@ -202,6 +202,25 @@ answers["http://h/go"] = {url = "http://h/go", type = "text/html", text = refres
 same(open("http://h/go").url, "http://h/me")
 same(#requested, 0)
 
+-- With a helper that is not running, web pages are fetched as if there were none.
+local helper_answer = {kind = "error", url = "http://h/", message = "not running", unreachable = true}
+singleplayer = true
+web = assert(loadfile(mod .. "web.lua"))(http, function(_, _, callback) callback(helper_answer) end)
+requested = {}
+same(open("HTTP://H/a b").url, "http://h/a%20b")
+same(requested[1], "http://h/a%20b")
+-- A shared server still needs its owner's permission for that.
+singleplayer, requested = false, {}
+same(open("http://h/"), helper_answer)
+same(#requested, 0)
+allowed = true
+same(open("http://h/").kind, "page")
+-- Any other trouble with the helper is reported, not worked around.
+allowed, singleplayer, requested = false, true, {}
+helper_answer = {kind = "error", url = "http://h/", message = "wrong token"}
+same(open("http://h/"), helper_answer)
+same(#requested, 0)
+
 -- What people type is not always a proper address.
 allowed, singleplayer, web = false, true, assert(loadfile(mod .. "web.lua"))(http, nil)
 site["http://h/a%20b"] = {200, "<p>x"}

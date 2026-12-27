@@ -1,4 +1,5 @@
-#    Let players open web pages on a server that runs without the smolrunner helper.
+#    Let players open web pages on a server that runs without the smolrunner helper,
+#    or while the helper is not running.
 #    The server then fetches any address a player asks for. That includes devices and
 #    services in the server's own network that are not reachable from the internet.
 #    Luanti does not limit the size of what it fetches, so a huge file can use up

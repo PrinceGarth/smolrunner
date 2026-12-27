@@ -97,6 +97,9 @@ On a shared server without the helper, web pages are off unless its owner turns 
 `smolrunner_web_without_helper`, because the server would fetch any address a
 player asks for, also from its own network.
 
+The same applies while a helper token is set but the helper is not running: web pages
+open as described here, and everything else says that the helper is missing.
+
 The launcher always starts its own copy of the game, never an installed one.
 
 ## Helper only, for the game from ContentDB

@@ -1,6 +1,6 @@
 -- Makes pages of web addresses. The helper fetches them if there is one:
 --   ask_helper(path, address, callback(answer))
--- Otherwise Luanti does, which tells us less: no content type, and no final
+-- Otherwise, or if it is not running, Luanti does, which tells us less: no content type, and no final
 -- address after a redirect. The HTTP table must not leak to other mods.
 local http, ask_helper = ...
 
@@ -119,11 +119,16 @@ function web.render(page, final, callback)
 	end)
 end
 
--- callback gets {url, type, text} or {url, data}, or a finished page.
-local function fetch(address, callback)
-	if ask_helper then
-		return ask_helper("/web?url=" .. core.urlencode(address), address, callback)
-	end
+-- Without the helper, nothing keeps players away from the network that the
+-- server is in.
+local function may_fetch_directly()
+	return core.is_singleplayer() or core.settings:get_bool("smolrunner_web_without_helper", false)
+end
+
+-- callback gets {url, data}, or a finished page.
+local function fetch_directly(address, callback)
+	-- The helper does this itself.
+	address = urls.join("", address)
 	if is_download(address) then
 		return callback({kind = "external", url = address, title = name_of(address),
 			picture = address:lower():find("%.png$") or address:lower():find("%.jpe?g$") or address:lower():find("%.gif$")})
@@ -144,6 +149,19 @@ local function fetch(address, callback)
 		else
 			callback({url = address, data = result.data})
 		end
+	end)
+end
+
+-- callback gets {url, type, text} or {url, data}, or a finished page.
+local function fetch(address, callback)
+	if not ask_helper then
+		return fetch_directly(address, callback)
+	end
+	ask_helper("/web?url=" .. core.urlencode(address), address, function(answer)
+		if answer.unreachable and may_fetch_directly() then
+			return fetch_directly(address, callback)
+		end
+		callback(answer)
 	end)
 end
 
@@ -211,15 +229,11 @@ end
 
 -- callback gets a page of kind page, image, external or error.
 function web.open(address, callback)
-	-- Without the helper, nothing keeps players away from the network that
-	-- the server is in.
-	if not ask_helper and not core.is_singleplayer()
-			and not core.settings:get_bool("smolrunner_web_without_helper", false) then
+	if not ask_helper and not may_fetch_directly() then
 		return callback(error_page(address, "Web pages are turned off on this server. Its owner can run it with the "
 			.. "smolrunner helper, or turn on the setting smolrunner_web_without_helper."))
 	end
-	-- The helper does this itself.
-	open(not ask_helper and urls.join("", address) or address, 0, callback)
+	open(address, 0, callback)
 end
 
 return web

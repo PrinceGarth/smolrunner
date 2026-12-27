@@ -25,7 +25,7 @@ local function error_page(url, message)
 end
 
 local function get(path, callback)
-	http.fetch({url = base .. path, timeout = 30, extra_headers = headers}, callback)
+	http.fetch({url = base .. path, timeout = 30, extra_headers = headers, quiet = true}, callback)
 end
 
 -- callback gets the helper's answer, or a page of kind "error".
@@ -40,8 +40,10 @@ local function ask_helper(path, url, callback)
 			callback(error_page(url, "The network helper did not accept smolrunner_token. Set it in Luanti's settings "
 				.. "to the output of: smolrunner-helper --show-token  and start the game again."))
 		else
-			callback(error_page(url, "The network helper is not running. Start it with: smolrunner-helper  "
-				.. "(or start the game with the smolrunner launcher)."))
+			local page = error_page(url, "The network helper is not running. Start it with: smolrunner-helper  "
+				.. "(or start the game with the smolrunner launcher).")
+			page.unreachable = res.code == 0  -- nothing answered at all
+			callback(page)
 		end
 	end)
 end
